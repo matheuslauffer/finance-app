@@ -27,11 +27,19 @@ export type CreateFinancialOperationInput =
     | 'PROJECTED'
     | 'CONFIRMED';
 
-  occurredAt: Date;
+  occurredOn: string;
 
-  effectiveDate: string;
+  paidAt?: string | null;
 
-  dueDate: string;
+  effectiveDate?: string;
+
+  dueDate?: string;
+
+  referenceMonth?: string;
 
   recurringTransactionId?: string;
+
+  entrySessionId?: string;
+
+  idempotencyKey?: string;
 };

@@ -4,6 +4,7 @@ import {
   text,
   numeric,
   timestamp,
+  uniqueIndex,
 } from 'drizzle-orm/pg-core';
 
 import { users } from './users';
@@ -36,6 +37,8 @@ export const financialOperations = pgTable(
       }
     ).notNull(),
 
+    idempotencyKey: text('idempotency_key'),
+
     interestAmount: numeric(
       'interest_amount',
       {
@@ -49,5 +52,10 @@ export const financialOperations = pgTable(
     createdAt: timestamp('created_at')
       .defaultNow()
       .notNull(),
-  }
+  },
+  (table) => ({
+    userIdempotencyKeyIndex: uniqueIndex(
+      'financial_operations_user_idempotency_key_idx'
+    ).on(table.userId, table.idempotencyKey),
+  })
 );

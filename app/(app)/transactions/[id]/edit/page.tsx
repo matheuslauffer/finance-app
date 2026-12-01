@@ -182,8 +182,11 @@ EditTransactionPage({
           paymentMethodId:
             transaction.paymentMethodId,
 
-          effectiveDate:
-            transaction.effectiveDate,
+          occurredOn:
+            transaction.occurredOn,
+
+          dueDate:
+            transaction.dueDate ?? undefined,
         }}
       />
 

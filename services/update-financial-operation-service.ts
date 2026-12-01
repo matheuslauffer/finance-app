@@ -13,12 +13,24 @@ import {
 } from 'drizzle-orm';
 
 import {
-  resolveFinancialMonth,
+  getOrCreateFinancialMonth,
 } from './financial-month-service';
 
 import {
   recalculateFinancialMonth,
 } from './recalculate-financial-month';
+
+import {
+  parseDateOnlyAsUTCNoon,
+} from '@/lib/date';
+
+import {
+  paymentMethods,
+} from '@/db/schema/payment-methods';
+
+import {
+  resolvePaymentSchedule,
+} from '@/lib/payment-schedule';
 
 type Input = {
 
@@ -41,11 +53,11 @@ type Input = {
     | 'INCOME'
     | 'EXPENSE';
 
-  effectiveDate:
+  occurredOn:
     string;
 
   dueDate:
-    string;
+    string | undefined;
 };
 
 export async function
@@ -56,7 +68,8 @@ updateFinancialOperation({
   description,
   amount,
   transactionType,
-  effectiveDate,
+  occurredOn,
+  dueDate,
 }: Input) {
 
   /*
@@ -125,18 +138,42 @@ updateFinancialOperation({
   */
 
   const occurredAt =
-    new Date(
-      effectiveDate
+    parseDateOnlyAsUTCNoon(
+      occurredOn
     );
 
+  const [paymentMethod] =
+    await db
+      .select()
+      .from(paymentMethods)
+      .where(eq(paymentMethods.id, paymentMethodId));
+
+  if (!paymentMethod) {
+    throw new Error('Payment method not found.');
+  }
+
+  const schedule = resolvePaymentSchedule({
+    occurredOn,
+    paymentMethod,
+  });
+
+  const resolvedDueDate =
+    dueDate
+    ?? (
+      current.paymentMethodId === paymentMethodId
+      && current.occurredOn === occurredOn
+      && current.dueDate
+        ? current.dueDate
+        : schedule.dueDate
+    );
+  const referenceMonth = current.paidAt
+    ? current.paidAt.slice(0, 7)
+    : resolvedDueDate.slice(0, 7);
+
   const financialMonth =
-    await resolveFinancialMonth(
-
+    await getOrCreateFinancialMonth(
       current.userId,
-
-      paymentMethodId,
-
-      occurredAt
+      referenceMonth
     );
 
   /*
@@ -162,7 +199,13 @@ updateFinancialOperation({
 
         transactionType,
 
-        effectiveDate,
+        occurredOn,
+
+        dueDate:
+          resolvedDueDate,
+
+        effectiveDate:
+          current.paidAt ?? resolvedDueDate,
 
         financialMonthId:
           financialMonth.id,

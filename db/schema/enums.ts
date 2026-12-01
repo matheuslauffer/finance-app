@@ -113,3 +113,16 @@ export type RecurrenceFrequency =
 
   typeof recurrenceFrequencyEnum
     .enumValues[number];
+
+export const entrySessionStatusEnum =
+  pgEnum(
+    'entry_session_status',
+    [
+      'IN_PROGRESS',
+      'COMPLETED',
+    ]
+  );
+
+export type EntrySessionStatus =
+  typeof entrySessionStatusEnum
+    .enumValues[number];

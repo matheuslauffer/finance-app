@@ -11,6 +11,9 @@ const isProtectedRoute =
   createRouteMatcher([
     '/dashboard(.*)',
     '/transactions(.*)',
+    '/recurring-transactions(.*)',
+    '/categories(.*)',
+    '/payment-methods(.*)',
     '/import(.*)',
     '/projections(.*)',
     '/api(.*)',

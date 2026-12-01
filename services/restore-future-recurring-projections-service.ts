@@ -21,14 +21,8 @@ import {
   recalculateFinancialMonth,
 } from './recalculate-financial-month';
 
-type Input = {
-  referenceMonth?: string;
-};
-
 export async function
-restoreFutureRecurringProjections({
-  referenceMonth,
-}: Input = {}) {
+restoreFutureRecurringProjections() {
 
   const snapshots =
     await db

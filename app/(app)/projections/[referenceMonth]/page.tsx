@@ -22,6 +22,10 @@ import {
 } from '@/lib/currency';
 
 import {
+  formatDate,
+} from '@/lib/date-format';
+
+import {
   ExpensesByCategory,
 } from '@/app/components/expenses-by-category';
 
@@ -857,9 +861,7 @@ ProjectionMonthPage({
                         text-zinc-500
                         mt-1
                       ">
-                        {
-                          transaction.effectiveDate
-                        }
+                        {formatDate(transaction.displayDate)}
                       </p>
 
                     </div>

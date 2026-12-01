@@ -42,8 +42,16 @@ import {
 } from './recalculate-financial-month';
 
 import {
-  resolveFinancialMonth,
+  getOrCreateFinancialMonth,
 } from './financial-month-service';
+
+import {
+  resolvePaymentSchedule,
+} from '@/lib/payment-schedule';
+
+import {
+  parseDateOnlyAsUTCNoon,
+} from '@/lib/date';
 
 function
 inferPaymentMethodType(
@@ -350,24 +358,41 @@ importTransactions(
     */
 
     const occurredAt =
-      new Date(
+      parseDateOnlyAsUTCNoon(
         row.transactionDate
       );
 
-    const financialDate =
-      new Date(
-        row.dueDate
-        ?? row.transactionDate
-      );
+    const schedule = row.dueDate
+      ? {
+          dueDate: row.dueDate,
+          referenceMonth: row.dueDate.slice(0, 7),
+        }
+      : (
+          paymentMethod.methodType === 'CREDIT_CARD'
+          && (
+            paymentMethod.closingDay == null
+            || paymentMethod.dueDay == null
+          )
+        ) || (
+          paymentMethod.methodType === 'CREDIT_LINE'
+          && paymentMethod.dueDay == null
+        )
+        ? {
+            dueDate: row.transactionDate,
+            referenceMonth: row.transactionDate.slice(0, 7),
+          }
+        : resolvePaymentSchedule({
+            occurredOn: row.transactionDate,
+            paymentMethod,
+          });
+
+    const dueDate =
+      row.dueDate ?? schedule.dueDate;
 
     const financialMonth =
-      await resolveFinancialMonth(
-
+      await getOrCreateFinancialMonth(
         userId,
-
-        paymentMethod.id,
-
-        financialDate
+        dueDate.slice(0, 7)
       );
 
     /*
@@ -529,12 +554,19 @@ importTransactions(
 
           occurredAt,
 
-          effectiveDate:
+          occurredOn:
             row.transactionDate,
 
+          paidAt:
+            paymentMethod.methodType === 'CREDIT_CARD'
+              ? null
+              : row.transactionDate,
+
+          effectiveDate:
+            dueDate,
+
           dueDate:
-            row.dueDate
-            ?? row.transactionDate,
+            dueDate,
         })
 
         .returning();

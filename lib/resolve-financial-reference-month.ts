@@ -29,8 +29,41 @@ resolveFinancialReferenceMonth({
   */
 
   if (
+    paymentMethodType === 'CREDIT_LINE'
+  ) {
+
+    return new Date(
+      Date.UTC(
+        occurredAt.getUTCFullYear(),
+        occurredAt.getUTCMonth() + 1,
+        invoiceDueDay ?? 1
+      )
+    )
+      .toISOString()
+      .slice(0, 7);
+  }
+
+  if (
     paymentMethodType !== 'CREDIT_CARD'
   ) {
+
+    if (invoiceDueDay != null) {
+
+      const dueMonthOffset =
+        invoiceDueDay >= occurredAt.getUTCDate()
+          ? 0
+          : 1;
+
+      return new Date(
+        Date.UTC(
+          occurredAt.getUTCFullYear(),
+          occurredAt.getUTCMonth() + dueMonthOffset,
+          1
+        )
+      )
+        .toISOString()
+        .slice(0, 7);
+    }
 
     return occurredAt
 
@@ -40,7 +73,7 @@ resolveFinancialReferenceMonth({
   }
 
   const purchaseDay =
-    occurredAt.getDate();
+    occurredAt.getUTCDate();
 
   const goesToNextInvoice =
 
@@ -62,13 +95,11 @@ resolveFinancialReferenceMonth({
 
   const competencyDate =
     new Date(
-
-      occurredAt.getFullYear(),
-
-      occurredAt.getMonth()
-      + invoiceMonthOffset,
-
-      invoiceDueDay ?? 1
+      Date.UTC(
+        occurredAt.getUTCFullYear(),
+        occurredAt.getUTCMonth() + invoiceMonthOffset,
+        invoiceDueDay ?? 1
+      )
     );
 
 

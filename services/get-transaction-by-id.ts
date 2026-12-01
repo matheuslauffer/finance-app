@@ -40,6 +40,15 @@ getTransactionById(
         status:
           transactions.status,
 
+        occurredOn:
+          transactions.occurredOn,
+
+        dueDate:
+          transactions.dueDate,
+
+        paidAt:
+          transactions.paidAt,
+
         effectiveDate:
           transactions.effectiveDate,
 

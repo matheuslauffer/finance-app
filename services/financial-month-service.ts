@@ -79,6 +79,18 @@ resolveFinancialMonth(
           ?? undefined,
       });
 
+  return getOrCreateFinancialMonth(
+    userId,
+    referenceMonth
+  );
+}
+
+export async function
+getOrCreateFinancialMonth(
+  userId: string,
+  referenceMonth: string,
+) {
+
   /*
   FIND MONTH
   */

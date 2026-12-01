@@ -205,9 +205,10 @@ export function TransactionsList({
             ">
               Ocorreu em:{' '}
               {new Date(
-                transaction.occurredAt
+                `${transaction.occurredOn}T12:00:00.000Z`
               ).toLocaleDateString('pt-BR', {
                 dateStyle: 'short',
+                timeZone: 'UTC',
               })}
             </p>
           </div>

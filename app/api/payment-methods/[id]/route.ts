@@ -10,6 +10,11 @@ import {
   updatePaymentMethod,
 } from '@/services/update-payment-method-service';
 
+import {
+  paymentMethodTypeEnum,
+  type PaymentMethodType,
+} from '@/db/schema/enums';
+
 type Props = {
 
   params: Promise<{
@@ -48,6 +53,43 @@ POST(
   const formData =
     await request.formData();
 
+  const methodType =
+    String(formData.get('methodType') ?? '');
+
+  const parseOptionalDay = (key: string) => {
+    const rawValue = formData.get(key)?.toString();
+    if (!rawValue) return null;
+
+    const value = Number(rawValue);
+    return Number.isInteger(value) && value >= 1 && value <= 31
+      ? value
+      : Number.NaN;
+  };
+
+  const closingDay = parseOptionalDay('closingDay');
+  const dueDay = parseOptionalDay('dueDay');
+
+  if (
+    !paymentMethodTypeEnum.enumValues.includes(
+      methodType as PaymentMethodType
+    )
+    || Number.isNaN(closingDay)
+    || Number.isNaN(dueDay)
+    || (
+      methodType === 'CREDIT_CARD'
+      && (closingDay == null || dueDay == null)
+    )
+    || (
+      methodType === 'CREDIT_LINE'
+      && dueDay == null
+    )
+  ) {
+    return NextResponse.redirect(
+      new URL(`/payment-methods/${id}/edit?error=calendar`, request.url),
+      303
+    );
+  }
+
   await updatePaymentMethod({
 
     id,
@@ -57,36 +99,11 @@ POST(
 
     name: formData.get('name') as string,
 
-    methodType: formData.get('methodType') as 
-        | 'PIX'
-        | 'DEBIT'
-        | 'CREDIT_CARD'
-        | 'BOLETO'
-        | 'BANK_TRANSFER'
-        | 'CREDIT_LINE'
-        | 'AUTO_DEBIT',
+    methodType: methodType as PaymentMethodType,
 
-    closingDay:
-      formData.get('closingDay')
+    closingDay,
 
-        ? Number(
-            formData.get(
-              'closingDay'
-            )
-          )
-
-        : null,
-
-    dueDay:
-      formData.get('dueDay')
-
-        ? Number(
-            formData.get(
-              'dueDay'
-            )
-          )
-
-        : null,
+    dueDay,
 
     supportsInstallments:
       formData.get(

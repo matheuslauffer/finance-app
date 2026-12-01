@@ -14,7 +14,6 @@ import {
 
 import {
   eq,
-  and,
 } from 'drizzle-orm';
 
 export async function
@@ -48,15 +47,9 @@ recalculateFinancialMonth(
       .from(transactions)
 
       .where(
-        and(
-          eq(
-            transactions.financialMonthId,
-            financialMonthId
-          ),
-          eq(
-            transactions.status,
-            'CONFIRMED'
-          )
+        eq(
+          transactions.financialMonthId,
+          financialMonthId
         )
       );
 
@@ -116,6 +109,17 @@ recalculateFinancialMonth(
     of monthTransactions
   ) {
 
+    if (
+      transaction.status
+      !== 'CONFIRMED'
+      &&
+      transaction.status
+      !== 'PROJECTED'
+    ) {
+
+      continue;
+    }
+
     const amount =
       Number(
         transaction.amount
@@ -135,6 +139,14 @@ recalculateFinancialMonth(
     ) {
 
       projectedExpense += amount;
+
+      if (
+        transaction.status
+        === 'PROJECTED'
+      ) {
+
+        committed += amount;
+      }
     }
   }
 

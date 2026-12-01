@@ -24,11 +24,16 @@ type Props = {
   params: Promise<{
     id: string;
   }>;
+
+  searchParams: Promise<{
+    error?: string;
+  }>;
 };
 
 export default async function
 EditPaymentMethodPage({
   params,
+  searchParams,
 }: Props) {
 
   const session =
@@ -45,6 +50,8 @@ EditPaymentMethodPage({
   const {
     id,
   } = await params;
+
+  const { error } = await searchParams;
 
   const [paymentMethod] =
     await db
@@ -132,6 +139,12 @@ EditPaymentMethodPage({
         </Link>
 
       </div>
+
+      {error === 'calendar' && (
+        <p role="alert" className="mb-4 max-w-2xl text-sm text-red-700">
+          Informe dias válidos. Cartões exigem fechamento e vencimento; linhas de crédito exigem vencimento.
+        </p>
+      )}
 
       <form
         action={`/api/payment-methods/${paymentMethod.id}`}

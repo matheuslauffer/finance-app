@@ -2,13 +2,42 @@
 
 import {
   useState,
+  useRef,
+} from 'react';
+
+import type {
+  FormEvent,
 } from 'react';
 
 import {
   SubmitButton,
 } from './submit-button';
 
+import type {
+  PaymentMethodType,
+} from '@/db/schema/enums';
+
+import {
+  resolvePaymentSchedule,
+} from '@/lib/payment-schedule';
+
+import {
+  formatDate,
+} from '@/lib/date-format';
+
 type Props = {
+
+  entrySessionId?: string;
+
+  requiresEntrySession?: boolean;
+
+  idempotencyKey?: string;
+
+  initialPaymentMethodId?: string;
+
+  initialMainCategoryId?: string;
+
+  initialSubcategoryId?: string;
 
   initialData?: {
     id: string;
@@ -25,7 +54,7 @@ type Props = {
       | 'INCOME'
       | 'EXPENSE';
 
-    effectiveDate: string;
+    occurredOn: string;
 
     dueDate?: string;
   };
@@ -55,8 +84,20 @@ type Props = {
 
     supportsInstallments: boolean;
 
-    methodType: string;
+    methodType: PaymentMethodType;
+
+    closingDay: number | null;
+
+    dueDay: number | null;
   }[];
+};
+
+type DuplicateCandidate = {
+  id: string;
+  description: string;
+  amount: string;
+  occurredOn: string;
+  createdAt: string;
 };
 
 export function
@@ -65,7 +106,29 @@ TransactionForm({
   subcategories,
   paymentMethods,
   initialData,
+  entrySessionId,
+  requiresEntrySession = false,
+  idempotencyKey,
+  initialPaymentMethodId,
+  initialMainCategoryId,
+  initialSubcategoryId,
 }: Props) {
+
+  const initialCategory = subcategories.find(
+    (category) => category.id === initialData?.categoryId
+  );
+
+  const resolvedMainCategoryId =
+    initialMainCategoryId
+    ?? initialCategory?.parentCategoryId
+    ?? initialData?.categoryId
+    ?? mainCategories[0]?.id;
+
+  const resolvedSubcategoryId =
+    initialSubcategoryId
+    ?? (initialCategory?.parentCategoryId
+      ? initialCategory.id
+      : '');
 
   const [
     transactionType,
@@ -88,6 +151,8 @@ TransactionForm({
     initialData
       ?.paymentMethodId
 
+    ?? initialPaymentMethodId
+
     ?? paymentMethods[0]?.id
   );
 
@@ -96,10 +161,18 @@ TransactionForm({
     setSelectedMainCategoryId,
   ] = useState(
 
-    initialData
-      ?.categoryId
+    resolvedMainCategoryId
 
     ?? mainCategories[0]?.id
+  );
+
+  const [
+    selectedCategoryId,
+    setSelectedCategoryId,
+  ] = useState(
+    resolvedSubcategoryId
+    || resolvedMainCategoryId
+    || ''
   );
 
   const [
@@ -112,6 +185,25 @@ TransactionForm({
     setIsRecurring,
   ] = useState(false);
 
+  const [
+    occurredOn,
+    setOccurredOn,
+  ] = useState(
+    initialData?.occurredOn ?? ''
+  );
+
+  const formRef = useRef<HTMLFormElement>(null);
+  const allowDuplicateRef = useRef(false);
+
+  const [duplicateCandidate, setDuplicateCandidate] =
+    useState<DuplicateCandidate | null>(null);
+
+  const [duplicateCheckError, setDuplicateCheckError] =
+    useState(false);
+
+  const [checkingDuplicates, setCheckingDuplicates] =
+    useState(false);
+
   const selectedPaymentMethod =
     paymentMethods.find(
       (method) => {
@@ -123,6 +215,32 @@ TransactionForm({
         );
       }
     );
+
+  const dueDatePreview = (() => {
+    if (
+      !occurredOn
+      || !selectedPaymentMethod
+      || isRecurring
+    ) {
+      return null;
+    }
+
+    try {
+      return resolvePaymentSchedule({
+        occurredOn,
+        paymentMethod: selectedPaymentMethod,
+      }).dueDate;
+    } catch {
+      return null;
+    }
+  })();
+
+  const paymentCalendarMissing =
+    selectedPaymentMethod?.methodType === 'CREDIT_CARD'
+      ? selectedPaymentMethod.closingDay == null
+        || selectedPaymentMethod.dueDay == null
+      : selectedPaymentMethod?.methodType === 'CREDIT_LINE'
+        && selectedPaymentMethod.dueDay == null;
 
   const filteredSubcategories =
   subcategories.filter(
@@ -192,12 +310,72 @@ TransactionForm({
       .format(amount);
   }
 
+  async function handleSubmit(
+    event: FormEvent<HTMLFormElement>
+  ) {
+    if (
+      initialData
+      || isRecurring
+      || !entrySessionId
+      || allowDuplicateRef.current
+    ) {
+      return;
+    }
+
+    event.preventDefault();
+    setCheckingDuplicates(true);
+    setDuplicateCheckError(false);
+
+    try {
+      const response = await fetch('/api/transactions/duplicates', {
+        method: 'POST',
+        body: new FormData(event.currentTarget),
+      });
+
+      if (!response.ok) {
+        throw new Error('Duplicate check failed');
+      }
+
+      const result = await response.json() as {
+        duplicate: DuplicateCandidate | null;
+      };
+
+      if (result.duplicate) {
+        setDuplicateCandidate(result.duplicate);
+        return;
+      }
+
+      allowDuplicateRef.current = true;
+      formRef.current?.submit();
+    } catch {
+      setDuplicateCheckError(true);
+    } finally {
+      setCheckingDuplicates(false);
+    }
+  }
+
+  function submitAfterDuplicateWarning() {
+    allowDuplicateRef.current = true;
+    formRef.current?.submit();
+  }
+
+  function clearDuplicateWarning() {
+    setDuplicateCandidate(null);
+    setDuplicateCheckError(false);
+    allowDuplicateRef.current = false;
+  }
+
   return (
 
     <form
+      ref={formRef}
       action="/api/transactions"
 
       method="POST"
+
+      onSubmit={handleSubmit}
+
+      onChange={clearDuplicateWarning}
 
       className="
         bg-white
@@ -212,14 +390,23 @@ TransactionForm({
     >
 
       {
+        requiresEntrySession
+        && !entrySessionId
+        && !initialData
+        && (
+          <p className="rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-800">
+            Inicie uma sessão para registrar lançamentos avulsos. Recorrências podem ser cadastradas sem sessão.
+          </p>
+        )
+      }
+
+      {
         initialData && (
 
           <input
             type="hidden"
 
-            name="
-              transactionId
-            "
+            name="transactionId"
 
             value={
               initialData.id
@@ -227,6 +414,21 @@ TransactionForm({
           />
         )
       }
+
+      {entrySessionId && (
+        <>
+          <input
+            type="hidden"
+            name="entrySessionId"
+            value={entrySessionId}
+          />
+          <input
+            type="hidden"
+            name="idempotencyKey"
+            value={idempotencyKey ?? ''}
+          />
+        </>
+      )}
 
       <div className="
         grid
@@ -412,6 +614,19 @@ TransactionForm({
                   setSelectedMainCategoryId(
                     e.target.value
                   );
+
+                  const hasSubcategories =
+                    subcategories.some(
+                      (subcategory) =>
+                        subcategory.parentCategoryId
+                        === e.target.value
+                    );
+
+                  setSelectedCategoryId(
+                    hasSubcategories
+                      ? ''
+                      : e.target.value
+                  );
                 }}
 
                 className="
@@ -462,13 +677,11 @@ TransactionForm({
               <select
                 name="categoryId"
 
-                defaultValue={
-                  filteredSubcategories.length > 0
+                value={selectedCategoryId}
 
-                    ? ''
-
-                    : selectedMainCategoryId
-                }
+                onChange={(event) => {
+                  setSelectedCategoryId(event.target.value);
+                }}
 
                 required={
                   filteredSubcategories.length > 0
@@ -691,9 +904,7 @@ TransactionForm({
         );
       }}
 
-      name="
-        installmentCount
-      "
+      name="installmentCount"
 
       className="
         border
@@ -762,9 +973,7 @@ TransactionForm({
 
           max="999"
 
-          name="
-            customInstallmentCount
-          "
+          name="customInstallmentCount"
 
           placeholder="
             Ex: 18
@@ -992,21 +1201,22 @@ TransactionForm({
             {
               isRecurring
                 ? 'Início'
-                : 'Data'
+                : 'Data de ocorrência'
             }
           </label>
 
           <input
             type="date"
 
-            name="effectiveDate"
+            name="occurredOn"
 
             required
 
-            defaultValue={
-              initialData
-                ?.effectiveDate
-            }
+            value={occurredOn}
+
+            onChange={(event) => {
+              setOccurredOn(event.target.value);
+            }}
 
             className="
               border
@@ -1026,9 +1236,103 @@ TransactionForm({
 
       </div>
 
+      {dueDatePreview && (
+        <p className="-mt-3 text-sm text-zinc-500">
+          Vencimento previsto: {formatDate(dueDatePreview)}
+          {installmentMode !== '1' && ' (primeira parcela)'}
+        </p>
+      )}
+
+      {entrySessionId && !initialData && (
+        <label className="flex items-center gap-3 text-sm text-zinc-700">
+          <input
+            type="checkbox"
+            name="rememberSelection"
+            defaultChecked
+            className="h-4 w-4 accent-zinc-900"
+          />
+          Manter método e categoria no próximo lançamento
+        </label>
+      )}
+
+      {!isRecurring && occurredOn && paymentCalendarMissing && (
+        <p className="-mt-3 text-sm text-red-600">
+          {selectedPaymentMethod?.methodType === 'CREDIT_CARD'
+            ? 'Configure fechamento e vencimento do cartão antes de cadastrar.'
+            : 'Configure o vencimento da linha de crédito antes de cadastrar.'}
+        </p>
+      )}
+
+      {duplicateCandidate && (
+        <div
+          role="alert"
+          className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950"
+        >
+          <p className="font-semibold">Possível lançamento duplicado</p>
+          <p className="mt-1">
+            {duplicateCandidate.description} · {formatDate(duplicateCandidate.occurredOn)} · R${' '}
+            {Number(duplicateCandidate.amount).toLocaleString('pt-BR', {
+              minimumFractionDigits: 2,
+              maximumFractionDigits: 2,
+            })}
+          </p>
+          <div className="mt-3 flex flex-wrap gap-3">
+            <a
+              href={`/transactions/${duplicateCandidate.id}`}
+              className="font-medium underline"
+            >
+              Ver lançamento existente
+            </a>
+            <button
+              type="button"
+              onClick={submitAfterDuplicateWarning}
+              className="rounded-lg bg-zinc-900 px-3 py-2 text-white"
+            >
+              Registrar mesmo assim
+            </button>
+            <button
+              type="button"
+              onClick={clearDuplicateWarning}
+              className="px-2 py-2 font-medium"
+            >
+              Revisar dados
+            </button>
+          </div>
+        </div>
+      )}
+
+      {duplicateCheckError && (
+        <div
+          role="alert"
+          className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800"
+        >
+          <p>Não foi possível verificar duplicatas agora.</p>
+          <button
+            type="button"
+            onClick={submitAfterDuplicateWarning}
+            className="mt-2 font-semibold underline"
+          >
+            Continuar sem a verificação
+          </button>
+        </div>
+      )}
+
       <SubmitButton
+        disabled={
+          (!isRecurring && Boolean(paymentCalendarMissing))
+          || (requiresEntrySession && !entrySessionId && !isRecurring && !initialData)
+          || checkingDuplicates
+          || Boolean(duplicateCandidate)
+          || duplicateCheckError
+        }
         label={
-          initialData
+          checkingDuplicates
+            ? 'Verificando duplicatas...'
+            : requiresEntrySession && !entrySessionId && !isRecurring && !initialData
+
+            ? 'Inicie uma sessão para continuar'
+
+            : initialData
 
             ? 'Salvar alterações'
 

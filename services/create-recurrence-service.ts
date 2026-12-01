@@ -38,7 +38,7 @@ type Input = {
   weekDay:
     number | null;
 
-  endedAt?: string;
+  endedAt?: string | null;
 };
 
 export async function

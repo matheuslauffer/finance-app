@@ -5,6 +5,10 @@ import {
 } from '@/db/schema/transactions';
 
 import {
+  parseDateOnlyAsUTCNoon,
+} from '@/lib/date';
+
+import {
   desc,
   eq,
   and,
@@ -34,7 +38,11 @@ type CreateTransactionInput = {
     | 'PROJECTED'
     | 'CONFIRMED';
 
-  occurredAt: Date;
+  occurredOn: string;
+
+  paidAt?: string | null;
+
+  dueDate?: string | null;
 
   effectiveDate: string;
 };
@@ -90,10 +98,21 @@ createTransaction(
           input.status,
 
         occurredAt:
-          input.occurredAt,
+          parseDateOnlyAsUTCNoon(
+            input.occurredOn
+          ),
+
+        occurredOn:
+          input.occurredOn,
+
+        paidAt:
+          input.paidAt ?? null,
 
         effectiveDate:
           input.effectiveDate,
+
+        dueDate:
+          input.dueDate ?? null,
       })
       .returning();
 

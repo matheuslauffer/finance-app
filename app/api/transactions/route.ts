@@ -29,6 +29,14 @@ import {
   normalizeWeekDay,
 } from '@/lib/recurrence-due-date';
 
+import {
+  parseDateOnlyAsUTCNoon,
+} from '@/lib/date';
+
+import {
+  NextResponse,
+} from 'next/server';
+
 export async function GET() {
 
   const result =
@@ -78,22 +86,40 @@ export async function POST(
       'isRecurring'
     ) === 'on';
 
+  const entrySessionId = String(
+    formData.get('entrySessionId') ?? ''
+  );
+
+  const idempotencyKey = String(
+    formData.get('idempotencyKey') ?? ''
+  );
+
   /*
   DATES
   */
 
-  const effectiveDate =
-    formData.get(
-      'effectiveDate'
-    ) as string;
+  const occurredOn =
+    String(
+      formData.get('occurredOn')
+      ?? formData.get('effectiveDate')
+      ?? ''
+    );
 
   const dueDate =
-    (
-      formData.get(
-        'dueDate'
-      ) as string | null
-    )
-    ?? effectiveDate;
+    formData.get('dueDate')?.toString()
+    || undefined;
+
+  try {
+    parseDateOnlyAsUTCNoon(occurredOn);
+    if (dueDate) {
+      parseDateOnlyAsUTCNoon(dueDate);
+    }
+  } catch {
+    return Response.json(
+      { error: 'Invalid occurrence or due date' },
+      { status: 400 }
+    );
+  }
 
   /*
   INSTALLMENTS
@@ -159,7 +185,7 @@ export async function POST(
             | 'INCOME'
             | 'EXPENSE',
 
-        effectiveDate,
+        occurredOn,
 
         dueDate,
       });
@@ -219,12 +245,12 @@ export async function POST(
           | 'EXPENSE',
 
       nextOccurrence:
-        dueDate,
+        dueDate ?? occurredOn,
 
       dueDay:
         normalizeDueDay(
-          new Date(
-            dueDate
+          parseDateOnlyAsUTCNoon(
+            dueDate ?? occurredOn
           ).getUTCDate()
         ),
 
@@ -233,9 +259,9 @@ export async function POST(
           'frequency'
         ) === 'WEEKLY'
           ? normalizeWeekDay(
-              new Date(
-                dueDate
-              ).getDay()
+              parseDateOnlyAsUTCNoon(
+                dueDate ?? occurredOn
+              ).getUTCDay()
             )
           : null,
     });
@@ -252,7 +278,17 @@ export async function POST(
   CREATE
   */
 
-  await createFinancialOperation({
+  try {
+    if (!isRecurring && !transactionId) {
+      if (!entrySessionId || !idempotencyKey) {
+        return NextResponse.json(
+          { error: 'An active entry session and idempotency key are required' },
+          { status: 400 }
+        );
+      }
+    }
+
+    await createFinancialOperation({
 
     userId,
 
@@ -263,6 +299,12 @@ export async function POST(
 
     categoryId:
     (
+      formData.get(
+        'categoryId'
+      )
+
+      ||
+
       formData.get(
         'subcategoryId'
       )
@@ -301,22 +343,64 @@ export async function POST(
     status:
       'CONFIRMED',
 
-    occurredAt:
-      new Date(
-        effectiveDate
-      ),
-
-    effectiveDate,
+    occurredOn,
 
     dueDate,
 
     installmentCount,
-  });
+    entrySessionId,
+    idempotencyKey,
+    });
+  } catch (error) {
+    if (
+      error instanceof Error
+      && error.message.includes('days configured')
+    ) {
+      return Response.json(
+        { error: error.message },
+        { status: 400 }
+      );
+    }
 
-  return Response.redirect(
-    new URL(
-      '/transactions/new',
-      request.url
-    )
-  );
+    if (
+      error instanceof Error
+      && error.message === 'Transaction occurrence precedes the entry session'
+    ) {
+      return NextResponse.redirect(
+        new URL('/transactions/new?sessionError=before-start', request.url),
+        303
+      );
+    }
+
+    if (
+      error instanceof Error
+      && error.message === 'Entry session not found or is no longer active'
+    ) {
+      return NextResponse.redirect(
+        new URL('/transactions/new?sessionError=closed', request.url),
+        303
+      );
+    }
+
+    throw error;
+  }
+
+  const redirectUrl = new URL('/transactions/new', request.url);
+  if (formData.get('rememberSelection') === 'on') {
+    const paymentMethodId = String(formData.get('paymentMethodId') ?? '');
+    const categoryId = String(
+      formData.get('categoryId')
+      || formData.get('subcategoryId')
+      || formData.get('mainCategoryId')
+      || ''
+    );
+    if (paymentMethodId) {
+      redirectUrl.searchParams.set('paymentMethodId', paymentMethodId);
+    }
+    if (categoryId) {
+      redirectUrl.searchParams.set('categoryId', categoryId);
+    }
+  }
+
+  return NextResponse.redirect(redirectUrl, 303);
 }

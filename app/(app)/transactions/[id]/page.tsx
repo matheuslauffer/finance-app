@@ -10,6 +10,10 @@ import{
   formatCurrency,
 } from '@/lib/currency'
 
+import {
+  formatDate,
+} from '@/lib/date-format';
+
 type Props = {
   params: Promise<{
     id: string;
@@ -221,7 +225,7 @@ TransactionDetailsPage({
               text-zinc-500
               mb-1
             ">
-              Data efetiva
+              Data de ocorrência
             </p>
 
             <p className="
@@ -230,9 +234,54 @@ TransactionDetailsPage({
               text-zinc-900
             ">
               {
-                transaction
-                  .effectiveDate
+                formatDate(
+                  transaction.occurredOn
+                )
               }
+            </p>
+
+          </div>
+
+          <div>
+
+            <p className="
+              text-sm
+              text-zinc-500
+              mb-1
+            ">
+              Vencimento
+            </p>
+
+            <p className="
+              text-lg
+              font-medium
+              text-zinc-900
+            ">
+              {transaction.dueDate
+                ? formatDate(transaction.dueDate)
+                : 'Não definido'}
+            </p>
+
+          </div>
+
+          <div>
+
+            <p className="
+              text-sm
+              text-zinc-500
+              mb-1
+            ">
+              Pago em
+            </p>
+
+            <p className="
+              text-lg
+              font-medium
+              text-zinc-900
+            ">
+              {transaction.paidAt
+                ? formatDate(transaction.paidAt)
+                : 'Ainda não pago'}
             </p>
 
           </div>

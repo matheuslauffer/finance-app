@@ -19,6 +19,8 @@ import { financialMonths } from './financial-months';
 
 import { financialOperations } from './financial-operations';
 
+import { entrySessions } from './entry-sessions';
+
 import {
   transactionTypeEnum,
   transactionStatusEnum,
@@ -40,6 +42,9 @@ export const transactions = pgTable(
     ).references(
       () => financialOperations.id
     ),
+
+    entrySessionId: uuid('entry_session_id')
+      .references(() => entrySessions.id),
 
     accountId: uuid('account_id')
       .references(() => accounts.id),
@@ -73,14 +78,27 @@ export const transactions = pgTable(
         'transaction_type'
       ).notNull(),
 
+    // CONFIRMED records a real occurrence; paidAt independently records settlement.
     status: transactionStatusEnum(
       'status'
     ).notNull(),
 
+    // Calendar date when the purchase or recurring occurrence happened.
+    occurredOn: date(
+      'occurred_on'
+    ).notNull(),
+
+    // Null means payment has not been confirmed (card purchase settlement is not tracked here).
+    paidAt: date(
+      'paid_at'
+    ),
+
+    // Legacy timestamp mirror. occurredOn is the date-only source of truth.
     occurredAt: timestamp(
       'occurred_at'
     ).notNull(),
 
+    // Compatibility date used by existing month/projection views.
     effectiveDate: date(
       'effective_date'
     ).notNull(),
@@ -96,6 +114,7 @@ export const transactions = pgTable(
       'recurring_transaction_id'
     ),
 
+    // Scheduled date for payment, independent from occurrence and confirmation.
     dueDate: date(
       'due_date'
     ),

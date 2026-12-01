@@ -21,10 +21,6 @@ import {
 } from '@/lib/installment';
 
 import {
-  addMonths,
-} from '@/lib/date';
-
-import {
   and,
   eq,
 } from 'drizzle-orm';
@@ -38,12 +34,20 @@ import {
 } from './forecast-service';
 
 import {
-  resolveFinancialMonth,
+  getOrCreateFinancialMonth,
 } from './financial-month-service';
 
 import {
   financialMonths,
 } from '@/db/schema/financial-months';
+
+import {
+  entrySessions,
+} from '@/db/schema/entry-sessions';
+
+import {
+  paymentMethods,
+} from '@/db/schema/payment-methods';
 
 import {
   resolveFinancialMonthStatus,
@@ -56,6 +60,14 @@ import {
 import {
   reconcileRecurringTransaction,
 } from './reconcile-recurring-transaction-service';
+
+import {
+  resolvePaymentSchedule,
+} from '@/lib/payment-schedule';
+
+import {
+  parseDateOnlyAsUTCNoon,
+} from '@/lib/date';
 
 export async function
 createFinancialOperation(
@@ -70,42 +82,134 @@ createFinancialOperation(
       1. CREATE OPERATION
       */
 
-      const [operation] =
-        await tx
+      let operation:
+        typeof financialOperations.$inferSelect
+        | undefined;
 
-          .insert(
-            financialOperations
-          )
+      const operationValues = {
+        userId: input.userId,
+        operationType: input.operationType,
+        description: input.description,
+        totalAmount: input.amount,
+        idempotencyKey: input.idempotencyKey ?? null,
+      };
 
-          .values({
-
-            userId:
-              input.userId,
-
-            operationType:
-              input.operationType,
-
-            description:
-              input.description,
-
-            totalAmount:
-              input.amount,
-          })
-
+      if (input.idempotencyKey) {
+        [operation] = await tx
+          .insert(financialOperations)
+          .values(operationValues)
+          .onConflictDoNothing()
           .returning();
+
+        if (!operation) {
+          const [existingOperation] = await tx
+            .select()
+            .from(financialOperations)
+            .where(
+              and(
+                eq(financialOperations.userId, input.userId),
+                eq(
+                  financialOperations.idempotencyKey,
+                  input.idempotencyKey
+                )
+              )
+            )
+            .limit(1);
+
+          if (!existingOperation) {
+            throw new Error('Idempotent operation could not be recovered');
+          }
+
+          const existingTransactions = await tx
+            .select()
+            .from(transactions)
+            .where(
+              eq(
+                transactions.financialOperationId,
+                existingOperation.id
+              )
+            );
+
+          return {
+            operation: existingOperation,
+            transaction: existingTransactions[0] ?? null,
+            transactions: existingTransactions,
+            idempotentReplay: true,
+          };
+        }
+      } else {
+        [operation] = await tx
+          .insert(financialOperations)
+          .values(operationValues)
+          .returning();
+      }
+
+      if (!operation) {
+        throw new Error('Financial operation was not created');
+      }
+
+      if (input.entrySessionId) {
+        const [entrySession] = await tx
+          .select()
+          .from(entrySessions)
+          .where(
+            and(
+              eq(entrySessions.id, input.entrySessionId),
+              eq(entrySessions.userId, input.userId),
+              eq(entrySessions.status, 'IN_PROGRESS')
+            )
+          )
+          .limit(1);
+
+        if (!entrySession) {
+          throw new Error(
+            'Entry session not found or is no longer active'
+          );
+        }
+
+        if (input.occurredOn < entrySession.startDate) {
+          throw new Error(
+            'Transaction occurrence precedes the entry session'
+          );
+        }
+      }
 
       /*
       2. RESOLVE FINANCIAL MONTH
       */
 
+      const [paymentMethod] =
+        await tx
+          .select()
+          .from(paymentMethods)
+          .where(
+            eq(
+              paymentMethods.id,
+              input.paymentMethodId
+            )
+          );
+
+      if (!paymentMethod) {
+        throw new Error('Payment method not found');
+      }
+
+      const schedule = resolvePaymentSchedule({
+        occurredOn: input.occurredOn,
+        paymentMethod,
+      });
+
+      const occurredAt =
+        parseDateOnlyAsUTCNoon(input.occurredOn);
+
+      const dueDate =
+        input.dueDate ?? schedule.dueDate;
+
       const financialMonth =
-        await resolveFinancialMonth(
-
+        await getOrCreateFinancialMonth(
           input.userId,
-
-          input.paymentMethodId,
-
-          input.occurredAt
+          input.referenceMonth
+            ?? input.dueDate?.slice(0, 7)
+            ?? schedule.referenceMonth
         );
 
         if (
@@ -143,6 +247,9 @@ createFinancialOperation(
               financialOperationId:
                 operation.id,
 
+              entrySessionId:
+                input.entrySessionId ?? null,
+
               paymentMethodId:
                 input.paymentMethodId,
 
@@ -165,10 +272,26 @@ createFinancialOperation(
                 input.status,
 
               occurredAt:
-                input.occurredAt,
+                occurredAt,
+
+              occurredOn:
+                input.occurredOn,
+
+              paidAt:
+                input.paidAt
+                ?? (
+                  paymentMethod.methodType === 'CREDIT_CARD'
+                    ? null
+                    : input.status === 'CONFIRMED'
+                      ? input.occurredOn
+                      : null
+                ),
 
               effectiveDate:
-                input.effectiveDate,
+                input.effectiveDate
+                ?? dueDate,
+
+              dueDate,
 
               recurringTransactionId:
                 input.recurringTransactionId,
@@ -228,16 +351,66 @@ createFinancialOperation(
           input.installmentCount,
         );
 
-      const startDate =
+      const firstReferenceDate =
         new Date(
-          input.effectiveDate
+          `${financialMonth.referenceMonth}-01T00:00:00.000Z`
         );
 
-      const endDate =
-        addMonths(
-          startDate,
+      function
+      getReferenceMonthAtOffset(
+        offset: number
+      ) {
+
+        return new Date(
+          Date.UTC(
+            firstReferenceDate.getUTCFullYear(),
+            firstReferenceDate.getUTCMonth() + offset,
+            1
+          )
+        )
+          .toISOString()
+          .slice(0, 7);
+      }
+
+      const lastReferenceMonth =
+        getReferenceMonthAtOffset(
           input.installmentCount - 1
         );
+
+      const dueDay =
+        Number(dueDate.slice(8, 10));
+
+      function
+      getReferenceMonthDate(
+        referenceMonth: string
+      ) {
+
+        const [year, month] =
+          referenceMonth
+            .split('-')
+            .map(Number);
+
+        const lastDay =
+          new Date(
+            Date.UTC(
+              year,
+              month,
+              0
+            )
+          ).getUTCDate();
+
+        const day =
+          Math.min(
+            dueDay,
+            lastDay
+          );
+
+        return [
+          String(year).padStart(4, '0'),
+          String(month).padStart(2, '0'),
+          String(day).padStart(2, '0'),
+        ].join('-');
+      }
 
       /*
       5. CREATE INSTALLMENT PLAN
@@ -266,14 +439,14 @@ createFinancialOperation(
               input.installmentCount,
 
             startMonth:
-              startDate
-                .toISOString()
-                .split('T')[0],
+              getReferenceMonthDate(
+                financialMonth.referenceMonth
+              ),
 
             endMonth:
-              endDate
-                .toISOString()
-                .split('T')[0],
+              getReferenceMonthDate(
+                lastReferenceMonth
+              ),
           })
 
           .returning();
@@ -293,21 +466,18 @@ createFinancialOperation(
         i++
       ) {
 
+        const installmentReferenceMonth =
+          getReferenceMonthAtOffset(i);
+
         const installmentDate =
-          addMonths(
-            startDate,
-            i
+          getReferenceMonthDate(
+            installmentReferenceMonth
           );
 
         lastInstallmentDate =
-          installmentDate;
-
-        // For installments we want each parcel to belong to the calendar
-        // reference month of the installment date (YYYY-MM), regardless of
-        // payment method competency. This makes projections show each
-        // installment in its respective month.
-        const installmentReferenceMonth =
-          installmentDate.toISOString().slice(0, 7);
+          new Date(
+            `${installmentDate}T00:00:00.000Z`
+          );
 
         let [installmentFinancialMonth] =
           await tx
@@ -338,6 +508,15 @@ createFinancialOperation(
           installmentFinancialMonth = createdMonth;
         }
 
+        const transactionStatus =
+          input.status === 'CONFIRMED'
+          && (
+            paymentMethod?.methodType !== 'CREDIT_CARD'
+            || i > 0
+          )
+            ? 'PROJECTED'
+            : input.status;
+
         const [transaction] =
           await tx
 
@@ -352,6 +531,9 @@ createFinancialOperation(
 
               financialOperationId:
                 operation.id,
+
+              entrySessionId:
+                input.entrySessionId ?? null,
 
               paymentMethodId:
                 input.paymentMethodId,
@@ -373,15 +555,24 @@ createFinancialOperation(
                 input.transactionType,
 
               status:
-                input.status,
+                transactionStatus,
 
               occurredAt:
-                input.occurredAt,
+                occurredAt,
+
+              occurredOn:
+                input.occurredOn,
+
+              paidAt:
+                transactionStatus === 'CONFIRMED'
+                  ? input.paidAt ?? null
+                  : null,
 
               effectiveDate:
-                installmentDate
-                  .toISOString()
-                  .split('T')[0],
+                installmentDate,
+
+              dueDate:
+                installmentDate,
             })
 
             .returning();
@@ -427,9 +618,7 @@ createFinancialOperation(
               i + 1,
 
             dueDate:
-              installmentDate
-                .toISOString()
-                .split('T')[0],
+              installmentDate,
 
             amount:
               installmentAmount

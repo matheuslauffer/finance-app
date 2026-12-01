@@ -8,8 +8,14 @@ import {
   redirect,
 } from 'next/navigation';
 
+type Props = {
+  searchParams: Promise<{
+    error?: string;
+  }>;
+};
+
 export default async function
-NewPaymentMethodPage() {
+NewPaymentMethodPage({ searchParams }: Props) {
 
   const session =
     await auth();
@@ -21,6 +27,8 @@ NewPaymentMethodPage() {
 
     redirect('/sign-in');
   }
+
+  const { error } = await searchParams;
 
   return (
 
@@ -79,6 +87,12 @@ NewPaymentMethodPage() {
         </Link>
 
       </div>
+
+      {error === 'calendar' && (
+        <p role="alert" className="mb-4 max-w-2xl text-sm text-red-700">
+          Informe dias válidos. Cartões exigem fechamento e vencimento; linhas de crédito exigem vencimento.
+        </p>
+      )}
 
       <form
         action="
@@ -158,7 +172,7 @@ NewPaymentMethodPage() {
           </label>
 
           <select
-            name="type"
+            name="methodType"
 
             required
 
@@ -180,7 +194,7 @@ NewPaymentMethodPage() {
               Cartão de crédito
             </option>
 
-            <option value="DEBIT_CARD">
+            <option value="DEBIT">
               Cartão de débito
             </option>
 
@@ -188,8 +202,16 @@ NewPaymentMethodPage() {
               PIX
             </option>
 
-            <option value="CASH">
-              Dinheiro
+            <option value="BOLETO">
+              Boleto
+            </option>
+
+            <option value="CREDIT_LINE">
+              Linha de crédito
+            </option>
+
+            <option value="AUTO_DEBIT">
+              Débito automático
             </option>
 
             <option value="BANK_TRANSFER">
@@ -222,6 +244,76 @@ NewPaymentMethodPage() {
             </label>
 
         </div>
+
+        <div className="
+          grid
+          grid-cols-1
+          md:grid-cols-2
+          gap-4
+        ">
+
+          <label className="
+            grid
+            gap-2
+            text-sm
+            font-medium
+            text-zinc-700
+          ">
+            Dia de vencimento
+            <input
+              type="number"
+              name="dueDay"
+              min="1"
+              max="31"
+              placeholder="Dia do mês"
+              className="
+                border border-zinc-300 rounded-2xl
+                px-4 py-3 bg-white text-zinc-900
+              "
+            />
+          </label>
+
+          <label className="
+            grid
+            gap-2
+            text-sm
+            font-medium
+            text-zinc-700
+          ">
+            Fechamento da fatura
+            <input
+              type="number"
+              name="closingDay"
+              min="1"
+              max="31"
+              placeholder="Somente para cartão"
+              className="
+                border border-zinc-300 rounded-2xl
+                px-4 py-3 bg-white text-zinc-900
+              "
+            />
+          </label>
+
+        </div>
+
+        <p className="-mt-4 text-sm text-zinc-500">
+          Cartões exigem dia de fechamento e vencimento. Linhas de crédito exigem dia de vencimento.
+        </p>
+
+        <label className="
+          flex
+          items-center
+          gap-3
+          text-sm
+          text-zinc-700
+        ">
+          <input
+            type="checkbox"
+            name="requiresManualPayment"
+            className="h-4 w-4 accent-zinc-900"
+          />
+          Exige confirmação manual do pagamento
+        </label>
 
         <button
           type="submit"

@@ -9,16 +9,8 @@ import {
 } from '@/db/schema/financial-months';
 
 import {
-  paymentMethods,
-} from '@/db/schema/payment-methods';
-
-import {
   eq,
 } from 'drizzle-orm';
-
-import {
-  getFinancialCompetencyDate,
-} from '@/lib/payment-method-competency';
 
 import{
     findNextAvailableFinancialMonth,
@@ -45,23 +37,10 @@ recalculateRecurringProjections({
 
         recurring:
           recurringTransactions,
-
-        paymentMethod:
-          paymentMethods,
       })
 
       .from(
         recurringTransactions
-      )
-
-      .leftJoin(
-
-        paymentMethods,
-
-        eq(
-          recurringTransactions.paymentMethodId,
-          paymentMethods.id
-        )
       )
 
       .where(
@@ -77,29 +56,8 @@ recalculateRecurringProjections({
 
   for (const item of snapshots) {
 
-    const competencyDate =
-      getFinancialCompetencyDate({
-
-        occurredAt:
-          new Date(
-            item.recurring.dueDate
-          ),
-
-        closingDay:
-          item.paymentMethod
-            ?.closingDay
-          ?? null,
-
-        dueDay:
-          item.paymentMethod
-            ?.dueDay
-          ?? null,
-      });
-
     const referenceMonth =
-      `${competencyDate.getFullYear()}-${String(
-        competencyDate.getMonth() + 1
-      ).padStart(2, '0')}`;
+      item.recurring.dueDate.slice(0, 7);
 
     /*
     FIND MONTH

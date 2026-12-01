@@ -21,6 +21,10 @@ import {
 } from '@/db/schema/payment-methods';
 
 import {
+  installments,
+} from '@/db/schema/installments';
+
+import {
   getCurrentFinancialMonth,
 } from './current-financial-month-service';
 
@@ -34,6 +38,7 @@ import {
   desc,
   asc,
   lte,
+  or,
   sql,
 } from 'drizzle-orm';
 
@@ -122,6 +127,10 @@ type DashboardData = {
     id:
       string;
 
+    kind:
+      'RECURRING'
+      | 'INSTALLMENT';
+
     description:
       string;
 
@@ -138,7 +147,10 @@ type DashboardData = {
       string;
 
     recurringTransactionId:
-      string;
+      string | null;
+
+    transactionId:
+      string | null;
 
     referenceMonth:
       string;
@@ -175,6 +187,9 @@ type DashboardData = {
 
     createdAt:
       Date;
+
+    displayDate:
+      string;
 
   }[];
 };
@@ -453,9 +468,9 @@ getCurrentDashboard(
 
   const pendingPageSize =
     options?.pendingPageSize
-    ?? 3;
+    ?? 10;
 
-  const weeklyExpensesResult =
+  const recurringPendingExpenses =
     await db
 
       .select({
@@ -480,6 +495,9 @@ getCurrentDashboard(
 
         recurringTransactionId:
           recurringTransactions.id,
+
+        transactionId:
+          sql<string | null>`null`,
 
         referenceMonth:
           financialMonths.referenceMonth,
@@ -538,16 +556,186 @@ getCurrentDashboard(
         asc(
           recurringTransactions.dueDate
         )
-      )
-
-      .limit(
-        pendingPageSize + 1
-      )
-
-      .offset(
-        (pendingPage - 1)
-        * pendingPageSize
       );
+
+  const installmentPendingExpenses =
+    await db
+
+      .select({
+
+        id:
+          transactions.id,
+
+        description:
+          transactions.description,
+
+        amount:
+          transactions.amount,
+
+        effectiveDate:
+          sql<string>`
+            coalesce(
+              ${transactions.dueDate},
+              ${transactions.effectiveDate}
+            )
+          `,
+
+        paymentMethodName:
+          paymentMethods.name,
+
+        paymentMethodId:
+          transactions.paymentMethodId,
+
+        recurringTransactionId:
+          sql<string | null>`null`,
+
+        transactionId:
+          transactions.id,
+
+        referenceMonth:
+          financialMonths.referenceMonth,
+      })
+
+      .from(
+        transactions
+      )
+
+      .innerJoin(
+
+        installments,
+
+        eq(
+          installments.transactionId,
+          transactions.id
+        )
+      )
+
+      .innerJoin(
+
+        financialMonths,
+
+        eq(
+          transactions.financialMonthId,
+          financialMonths.id
+        )
+      )
+
+      .leftJoin(
+
+        paymentMethods,
+
+        eq(
+          paymentMethods.id,
+          transactions.paymentMethodId
+        )
+      )
+
+      .where(
+        and(
+
+          eq(
+            transactions.userId,
+            userId
+          ),
+
+          or(
+            lte(
+              financialMonths.referenceMonth,
+              currentMonth.referenceMonth
+            ),
+            eq(
+              paymentMethods.requiresManualPayment,
+              true
+            )
+          ),
+
+          eq(
+            transactions.transactionType,
+            'EXPENSE'
+          ),
+
+          eq(
+            transactions.status,
+            'PROJECTED'
+          ),
+
+          sql`
+            (
+              ${paymentMethods.methodType}
+              is null
+              or
+              ${paymentMethods.methodType}
+              <> 'CREDIT_CARD'
+            )
+          `
+        )
+      )
+
+      .orderBy(
+        asc(
+          transactions.dueDate
+        ),
+
+        asc(
+          transactions.effectiveDate
+        )
+      );
+
+  const pendingExpenses =
+    [
+      ...recurringPendingExpenses.map(
+        (item) => ({
+
+          ...item,
+
+          kind:
+            'RECURRING' as const,
+        })
+      ),
+
+      ...installmentPendingExpenses.map(
+        (item) => ({
+
+          ...item,
+
+          kind:
+            'INSTALLMENT' as const,
+        })
+      ),
+    ]
+
+      .sort(
+        (
+          first,
+          second
+        ) => {
+
+          const dateComparison =
+            first.effectiveDate.localeCompare(
+              second.effectiveDate
+            );
+
+          if (dateComparison !== 0) {
+
+            return dateComparison;
+          }
+
+          return first.description.localeCompare(
+            second.description
+          );
+        }
+      );
+
+  const pendingOffset =
+    (pendingPage - 1)
+    * pendingPageSize;
+
+  const paginatedPendingExpenses =
+    pendingExpenses.slice(
+      pendingOffset,
+      pendingOffset
+      + pendingPageSize
+    );
 
   const today =
     new Date()
@@ -633,6 +821,124 @@ getCurrentDashboard(
             recurringTransactions.status,
             'PROJECTED'
           )
+        )
+      );
+
+  const [pendingInstallmentSummary] =
+    await db
+
+      .select({
+
+        pendingAmount:
+          sql<string>`
+            coalesce(
+              sum(
+                ${transactions.amount}
+              ),
+              0
+            )
+          `,
+
+        pendingCount:
+          sql<string>`
+            count(*)
+          `,
+
+        overdueAmount:
+          sql<string>`
+            coalesce(
+              sum(
+                case
+                  when coalesce(${transactions.dueDate}, ${transactions.effectiveDate}) < ${today}
+                  then ${transactions.amount}
+                  else 0
+                end
+              ),
+              0
+            )
+          `,
+
+        overdueCount:
+          sql<string>`
+            count(
+              case
+                when coalesce(${transactions.dueDate}, ${transactions.effectiveDate}) < ${today}
+                then 1
+              end
+            )
+          `,
+      })
+
+      .from(transactions)
+
+      .innerJoin(
+
+        installments,
+
+        eq(
+          installments.transactionId,
+          transactions.id
+        )
+      )
+
+      .innerJoin(
+
+        financialMonths,
+
+        eq(
+          transactions.financialMonthId,
+          financialMonths.id
+        )
+      )
+
+      .leftJoin(
+
+        paymentMethods,
+
+        eq(
+          paymentMethods.id,
+          transactions.paymentMethodId
+        )
+      )
+
+      .where(
+        and(
+
+          eq(
+            transactions.userId,
+            userId
+          ),
+
+          or(
+            lte(
+              financialMonths.referenceMonth,
+              currentMonth.referenceMonth
+            ),
+            eq(
+              paymentMethods.requiresManualPayment,
+              true
+            )
+          ),
+
+          eq(
+            transactions.transactionType,
+            'EXPENSE'
+          ),
+
+          eq(
+            transactions.status,
+            'PROJECTED'
+          ),
+
+          sql`
+            (
+              ${paymentMethods.methodType}
+              is null
+              or
+              ${paymentMethods.methodType}
+              <> 'CREDIT_CARD'
+            )
+          `
         )
       );
 
@@ -747,20 +1053,91 @@ getCurrentDashboard(
 
         createdAt:
           transactions.createdAt,
+
+        displayDate:
+          sql<string>`
+            case
+              when ${transactions.recurringTransactionId} is not null
+              then coalesce(
+                ${transactions.paidAt},
+                ${transactions.effectiveDate}
+              )
+              when ${paymentMethods.methodType} = 'CREDIT_CARD'
+              then ${transactions.occurredOn}
+              else coalesce(
+                ${transactions.paidAt},
+                ${transactions.effectiveDate}
+              )
+            end
+          `,
       })
 
       .from(
         transactions
       )
 
-      .where(
+      .innerJoin(
+
+        financialMonths,
+
         eq(
-          transactions.userId,
-          userId
+          transactions.financialMonthId,
+          financialMonths.id
+        )
+      )
+
+      .leftJoin(
+
+        paymentMethods,
+
+        eq(
+          paymentMethods.id,
+          transactions.paymentMethodId
+        )
+      )
+
+      .where(
+        and(
+
+          eq(
+            transactions.userId,
+            userId
+          ),
+
+          eq(
+            transactions.transactionType,
+            'EXPENSE'
+          ),
+
+          eq(
+            transactions.status,
+            'CONFIRMED'
+          ),
+
+          eq(
+            financialMonths.referenceMonth,
+            currentMonth.referenceMonth
+          )
         )
       )
 
       .orderBy(
+        desc(sql`
+          case
+            when ${transactions.recurringTransactionId} is not null
+            then coalesce(
+              ${transactions.paidAt},
+              ${transactions.effectiveDate}
+            )
+            when ${paymentMethods.methodType} = 'CREDIT_CARD'
+            then ${transactions.occurredOn}
+            else coalesce(
+              ${transactions.paidAt},
+              ${transactions.effectiveDate}
+            )
+          end
+        `),
+
         desc(
           transactions.createdAt
         )
@@ -796,11 +1173,21 @@ getCurrentDashboard(
           pendingSummary
             ?.pendingAmount
           ?? 0
+        )
+        + Number(
+          pendingInstallmentSummary
+            ?.pendingAmount
+          ?? 0
         ),
 
       pendingCount:
         Number(
           pendingSummary
+            ?.pendingCount
+          ?? 0
+        )
+        + Number(
+          pendingInstallmentSummary
             ?.pendingCount
           ?? 0
         ),
@@ -810,11 +1197,21 @@ getCurrentDashboard(
           pendingSummary
             ?.overdueAmount
           ?? 0
+        )
+        + Number(
+          pendingInstallmentSummary
+            ?.overdueAmount
+          ?? 0
         ),
 
       overdueCount:
         Number(
           pendingSummary
+            ?.overdueCount
+          ?? 0
+        )
+        + Number(
+          pendingInstallmentSummary
             ?.overdueCount
           ?? 0
         ),
@@ -845,8 +1242,7 @@ getCurrentDashboard(
       ),
 
     weeklyExpenses:
-      weeklyExpensesResult
-        .slice(0, pendingPageSize)
+      paginatedPendingExpenses
         .map(
           (item) => ({
 
@@ -860,8 +1256,9 @@ getCurrentDashboard(
         ),
 
     hasMorePending:
-      weeklyExpensesResult.length
-      > pendingPageSize,
+      pendingExpenses.length
+      > pendingOffset
+      + pendingPageSize,
 
     pendingPage,
 

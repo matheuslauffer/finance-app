@@ -78,6 +78,20 @@
       "when": 1782169903357,
       "tag": "0010_mixed_gorilla_man",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1793903565638,
+      "tag": "0011_brown_paladin",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1793974258186,
+      "tag": "0012_outstanding_shooting_star",
+      "breakpoints": true
     }
   ]
 }

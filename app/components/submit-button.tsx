@@ -6,11 +6,13 @@ import {
 
 type Props = {
   label: string;
+  disabled?: boolean;
 };
 
 export function
 SubmitButton({
   label,
+  disabled = false,
 }: Props) {
 
   const {
@@ -22,7 +24,7 @@ SubmitButton({
     <button
       type="submit"
 
-      disabled={pending}
+      disabled={pending || disabled}
 
       className={`
         px-6
@@ -33,7 +35,7 @@ SubmitButton({
         shadow-sm
 
         ${
-          pending
+          pending || disabled
 
             ? `
               bg-zinc-400

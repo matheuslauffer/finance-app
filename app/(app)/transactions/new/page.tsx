@@ -9,6 +9,10 @@ import {
 import Link from 'next/link';
 
 import {
+  randomUUID,
+} from 'node:crypto';
+
+import {
   getTransactionFormData,
 } from '@/services/transaction-form-service';
 
@@ -24,24 +28,42 @@ import {
   formatDate,
 } from '@/lib/date-format';
 
-export default async function
-NewTransactionPage() {
+import {
+  getEntrySessionPageData,
+} from '@/services/entry-session-service';
 
-  const session =
+type Props = {
+  searchParams: Promise<{
+    paymentMethodId?: string;
+    categoryId?: string;
+    sessionError?: string;
+    sessionCompleted?: string;
+    sessionStartUpdated?: string;
+  }>;
+};
+
+export default async function
+NewTransactionPage({ searchParams }: Props) {
+
+  const authSession =
     await auth();
 
-  const userId =
-    session.userId;
+  const userId = authSession.userId;
 
   if (!userId) {
 
     redirect('/sign-in');
   }
 
+  const query = await searchParams;
+
   const formData =
     await getTransactionFormData(
       userId
     );
+
+  const entrySessionData =
+    await getEntrySessionPageData(userId);
 
   const recentTransactions =
     await getTransactions({
@@ -79,8 +101,8 @@ NewTransactionPage() {
           status:
             transaction.status,
 
-          paidAt:
-            transaction.effectiveDate,
+          occurredOn:
+            transaction.occurredOn,
 
           createdAt:
             transaction.createdAt,
@@ -91,6 +113,42 @@ NewTransactionPage() {
         0,
         8
       );
+
+  const selectedCategory = [
+    ...formData.mainCategories,
+    ...formData.subcategories,
+  ].find((category) => category.id === query.categoryId);
+
+  const selectedPaymentMethodId =
+    formData.paymentMethods.some(
+      (method) => method.id === query.paymentMethodId
+    )
+      ? query.paymentMethodId
+      : undefined;
+
+  const sessionItems = entrySessionData.recentTransactions.map(
+    (transaction) => ({
+      id: transaction.id,
+      kind: 'TRANSACTION' as const,
+      description: transaction.description,
+      amount: transaction.amount,
+      transactionType: transaction.transactionType,
+      occurredOn: transaction.occurredOn,
+      createdAt: transaction.createdAt,
+    })
+  );
+
+  const visibleRecentItems = entrySessionData.activeSession
+    ? sessionItems
+    : recentItems;
+
+  const sessionErrorMessage = {
+    'invalid-end': 'A data final precisa estar entre o início da sessão e hoje, e não pode anteceder os lançamentos.',
+    closed: 'A sessão vinculada a este envio não está mais ativa. Atualize a tela e confira a sessão antes de tentar novamente.',
+    'invalid-date': 'Não foi possível usar essa data para a sessão.',
+    'before-start': 'A data de ocorrência é anterior ao início da sessão. Ajuste o início da sessão ou revise a data do lançamento.',
+    'start-locked': 'O início da sessão só pode ser alterado antes do primeiro lançamento.',
+  }[query.sessionError ?? ''];
 
   return (
 
@@ -147,6 +205,129 @@ NewTransactionPage() {
 
       </div>
 
+      {query.sessionCompleted === '1' && (
+        <div
+          role="status"
+          className="mb-6 rounded-2xl border border-emerald-200 bg-emerald-50 px-5 py-4 text-sm text-emerald-800"
+        >
+          Sessão concluída. Seu próximo cadastro poderá começar no dia seguinte ao período informado.
+        </div>
+      )}
+
+      {query.sessionStartUpdated === '1' && (
+        <div
+          role="status"
+          className="mb-6 rounded-2xl border border-emerald-200 bg-emerald-50 px-5 py-4 text-sm text-emerald-800"
+        >
+          Início da sessão atualizado.
+        </div>
+      )}
+
+      {sessionErrorMessage && (
+        <div
+          role="alert"
+          className="mb-6 rounded-2xl border border-red-200 bg-red-50 px-5 py-4 text-sm text-red-800"
+        >
+          {sessionErrorMessage}
+        </div>
+      )}
+
+      <section className="mb-8 rounded-3xl border border-zinc-200 bg-white p-6 shadow-sm">
+        {entrySessionData.activeSession ? (
+          <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
+            <div>
+              <h2 className="text-lg font-semibold text-zinc-900">Sessão de cadastro ativa</h2>
+              <p className="mt-1 text-sm text-zinc-600">
+                Período desde {formatDate(entrySessionData.activeSession.startDate)}
+                {' · '}{entrySessionData.transactionCount} lançamento(s) registrado(s)
+              </p>
+            </div>
+            <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-end">
+              {entrySessionData.transactionCount === 0 && (
+                <details className="text-sm">
+                  <summary className="cursor-pointer font-medium text-zinc-700">Ajustar início</summary>
+                  <form action="/api/entry-sessions" method="POST" className="mt-3 flex flex-wrap items-end gap-3">
+                    <input type="hidden" name="intent" value="update-start" />
+                    <input type="hidden" name="sessionId" value={entrySessionData.activeSession.id} />
+                    <label className="flex flex-col gap-1 font-medium text-zinc-700">
+                      Começar em
+                      <input
+                        type="date"
+                        name="startDate"
+                        required
+                        max={entrySessionData.today}
+                        defaultValue={entrySessionData.activeSession.startDate}
+                        className="rounded-xl border border-zinc-300 px-3 py-2 text-zinc-900"
+                      />
+                    </label>
+                    <button type="submit" className="rounded-xl border border-zinc-300 px-4 py-2.5 font-medium text-zinc-800 hover:bg-zinc-50">
+                      Salvar início
+                    </button>
+                  </form>
+                </details>
+              )}
+              <form action="/api/entry-sessions" method="POST" className="flex flex-wrap items-end gap-3">
+                <input type="hidden" name="intent" value="complete" />
+                <input type="hidden" name="sessionId" value={entrySessionData.activeSession.id} />
+                <label className="flex flex-col gap-1 text-sm font-medium text-zinc-700">
+                  Cadastro concluído até
+                  <input
+                    type="date"
+                    name="endDate"
+                    required
+                    min={entrySessionData.activeSession.startDate}
+                    defaultValue={entrySessionData.today}
+                    className="rounded-xl border border-zinc-300 px-3 py-2 text-zinc-900"
+                  />
+                </label>
+                <button
+                  type="submit"
+                  className="rounded-xl bg-zinc-900 px-4 py-2.5 font-medium text-white hover:bg-zinc-700"
+                >
+                  Concluir sessão
+                </button>
+              </form>
+            </div>
+          </div>
+        ) : (
+          <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
+            <div>
+              <h2 className="text-lg font-semibold text-zinc-900">Iniciar sessão de cadastro</h2>
+              {entrySessionData.lastCompletedSession?.endDate ? (
+                <p className="mt-1 text-sm text-zinc-600">
+                  Último período concluído até {formatDate(entrySessionData.lastCompletedSession.endDate)}.
+                  {' '}A sugestão começa no dia seguinte.
+                </p>
+              ) : (
+                <p className="mt-1 text-sm text-zinc-600">
+                  Informe a data inicial do período que você vai cadastrar.
+                </p>
+              )}
+            </div>
+            <form action="/api/entry-sessions" method="POST" className="flex flex-wrap items-end gap-3">
+              <input type="hidden" name="intent" value="start" />
+              <label className="flex flex-col gap-1 text-sm font-medium text-zinc-700">
+                Começar em
+                <input
+                  type="date"
+                  name="startDate"
+                  required
+                  max={entrySessionData.today}
+                  defaultValue={entrySessionData.suggestedStartDate}
+                  className="rounded-xl border border-zinc-300 px-3 py-2 text-zinc-900"
+                />
+              </label>
+              <button
+                type="submit"
+                className="rounded-xl bg-zinc-900 px-4 py-2.5 font-medium text-white hover:bg-zinc-700"
+              >
+                Iniciar cadastro
+              </button>
+            </form>
+          </div>
+        )}
+      </section>
+
       <div className="
         grid
         grid-cols-1
@@ -156,18 +337,15 @@ NewTransactionPage() {
       ">
 
         <TransactionForm
-
-          mainCategories={
-            formData.mainCategories
-          }
-
-          subcategories={
-            formData.subcategories
-          }
-
-          paymentMethods={
-            formData.paymentMethods
-          }
+          mainCategories={formData.mainCategories}
+          subcategories={formData.subcategories}
+          paymentMethods={formData.paymentMethods}
+          entrySessionId={entrySessionData.activeSession?.id}
+          idempotencyKey={entrySessionData.activeSession ? randomUUID() : undefined}
+          requiresEntrySession={!entrySessionData.activeSession}
+          initialPaymentMethodId={selectedPaymentMethodId}
+          initialMainCategoryId={selectedCategory?.parentCategoryId ?? selectedCategory?.id}
+          initialSubcategoryId={selectedCategory?.parentCategoryId ? selectedCategory.id : undefined}
         />
 
         <div className="
@@ -194,14 +372,16 @@ NewTransactionPage() {
                 font-bold
                 text-zinc-900
               ">
-                Últimos lançamentos
+                {entrySessionData.activeSession ? 'Lançamentos desta sessão' : 'Últimos lançamentos'}
               </h2>
 
               <p className="
                 text-zinc-500
                 mt-1
               ">
-                Transações e recorrências recentes
+                {entrySessionData.activeSession
+                  ? 'Os itens adicionados ao lote atual'
+                  : 'Transações e recorrências recentes'}
               </p>
 
             </div>
@@ -215,7 +395,11 @@ NewTransactionPage() {
           ">
 
             {
-              recentItems
+              visibleRecentItems.length === 0 ? (
+                <p className="rounded-xl bg-zinc-50 px-4 py-5 text-sm text-zinc-500">
+                  Nenhum lançamento registrado nesta sessão ainda.
+                </p>
+              ) : visibleRecentItems
                 .map(
                   (item) => (
 
@@ -265,9 +449,9 @@ NewTransactionPage() {
                             text-sm
                             text-zinc-500
                           ">
-                            Pago em {
+                            Ocorreu em {
                               formatDate(
-                                item.paidAt
+                                item.occurredOn
                               )
                             }
                           </span>

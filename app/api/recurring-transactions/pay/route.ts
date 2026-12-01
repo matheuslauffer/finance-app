@@ -10,6 +10,33 @@ import {
   payRecurringTransaction,
 } from '@/services/pay-recurring-transaction-service';
 
+import {
+  payProjectedInstallmentTransaction,
+} from '@/services/pay-projected-installment-transaction-service';
+
+import {
+  parseDateOnlyAsUTCNoon,
+} from '@/lib/date';
+
+function
+redirectBack(
+  request: Request
+) {
+
+  return NextResponse.redirect(
+
+    new URL(
+
+      request.headers.get('referer')
+      ?? '/projections',
+
+      request.url
+    ),
+
+    303
+  );
+}
+
 export async function
 POST(
   request: Request
@@ -78,15 +105,11 @@ POST(
     );
   }
 
-  if (
-    paidAt
-    &&
-    Number.isNaN(
-      new Date(
-        `${paidAt}T00:00:00`
-      ).getTime()
-    )
-  ) {
+  try {
+    if (paidAt) {
+      parseDateOnlyAsUTCNoon(paidAt);
+    }
+  } catch {
 
     return NextResponse.json(
 
@@ -105,25 +128,73 @@ POST(
   PAY
   */
 
-  await payRecurringTransaction({
+  try {
 
-    userId:
-      session.userId,
+    await payRecurringTransaction({
 
-    recurringTransactionId,
+      userId:
+        session.userId,
 
-    paidAt,
-  });
+      recurringTransactionId,
+
+      paidAt,
+    });
+  } catch (error) {
+
+    if (
+      error instanceof Error
+      &&
+      error.message
+      === 'Recurring transaction not found'
+    ) {
+
+      try {
+
+        await payProjectedInstallmentTransaction({
+
+          userId:
+            session.userId,
+
+          transactionId:
+            recurringTransactionId,
+
+          paidAt,
+        });
+      } catch (fallbackError) {
+
+        if (
+          fallbackError instanceof Error
+          &&
+          fallbackError.message
+          === 'Projected installment transaction not found'
+        ) {
+
+          return NextResponse.json(
+
+            {
+              error:
+                'Recurring transaction not found',
+            },
+
+            {
+              status: 404,
+            }
+          );
+        }
+
+        throw fallbackError;
+      }
+    } else {
+
+      throw error;
+    }
+  }
 
   /*
   REDIRECT BACK
   */
 
-  return Response.redirect(
-
-    request.headers.get('referer')
-    ?? '/projections',
-
-    303
+  return redirectBack(
+    request
   );
 }

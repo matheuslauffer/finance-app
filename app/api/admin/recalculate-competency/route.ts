@@ -25,8 +25,12 @@ import {
 } from 'drizzle-orm';
 
 import {
-  getFinancialCompetencyDate,
-} from '@/lib/payment-method-competency';
+  parseDateOnlyAsUTCNoon,
+} from '@/lib/date';
+
+import {
+  resolveFinancialReferenceMonth,
+} from '@/lib/resolve-financial-reference-month';
 
 export async function
 GET() {
@@ -72,10 +76,8 @@ GET() {
 
       .where(
         gte(
-          transactions.occurredAt,
-          new Date(
-            '2026-05-08T00:00:00'
-          )
+          transactions.occurredOn,
+          '2026-05-08'
         )
       );
 
@@ -95,29 +97,20 @@ GET() {
       continue;
     }
 
-    const competencyDate =
-      getFinancialCompetencyDate({
-
-        occurredAt:
-          new Date(
-            item.transaction.occurredAt
-          ),
-
-        closingDay:
-          item.paymentMethod
-            ?.closingDay
-          ?? null,
-
-        dueDay:
-          item.paymentMethod
-            ?.dueDay
-          ?? null,
-      });
-
     const expectedMonth =
-      competencyDate
-        .toISOString()
-        .slice(0, 7);
+      resolveFinancialReferenceMonth({
+        occurredAt:
+          parseDateOnlyAsUTCNoon(
+            item.transaction.occurredOn
+          ),
+        paymentMethodType: 'CREDIT_CARD',
+        invoiceClosingDay:
+          item.paymentMethod.closingDay
+          ?? undefined,
+        invoiceDueDay:
+          item.paymentMethod.dueDay
+          ?? undefined,
+      });
 
     /*
     ALREADY CORRECT

@@ -7,10 +7,6 @@ import {
 } from 'next/navigation';
 
 import {
-  SearchParams,
-} from 'next/dist/server/request/search-params';
-
-import {
   getCurrentDashboard,
 } from '@/services/dashboard-service';
 
@@ -21,6 +17,10 @@ import {
 import {
   ExpensesByCategory,
 } from '../../components/expenses-by-category';
+
+import {
+  formatDate,
+} from '@/lib/date-format';
 
 import Link from 'next/link';
 
@@ -365,7 +365,7 @@ DashboardPage({
             text-zinc-500
             mt-1
           ">
-            Atrasadas e previstas até o mês atual
+            Atrasadas, previstas até o mês atual e parcelas manuais futuras
           </p>
 
         </div>
@@ -383,8 +383,7 @@ DashboardPage({
                 <p className="
                   text-zinc-500
                 ">
-                  Nenhuma recorrência
-                  pendente até este mês
+                  Nenhuma conta pendente ou parcela manual em aberto
                 </p>
               )
 
@@ -470,7 +469,12 @@ DashboardPage({
                         </div>
 
                         <form
-                          action="/api/recurring-transactions/pay"
+                          action={
+                            expense.kind
+                            === 'RECURRING'
+                              ? '/api/recurring-transactions/pay'
+                              : `/api/transactions/${expense.transactionId}/pay`
+                          }
 
                           method="POST"
 
@@ -485,15 +489,23 @@ DashboardPage({
                           "
                         >
 
-                          <input
-                            type="hidden"
+                          {
+                            expense.kind
+                            === 'RECURRING'
+                            && (
 
-                            name="recurringTransactionId"
+                              <input
+                                type="hidden"
 
-                            value={
-                              expense.recurringTransactionId
-                            }
-                          />
+                                name="recurringTransactionId"
+
+                                value={
+                                  expense.recurringTransactionId
+                                  ?? ''
+                                }
+                              />
+                            )
+                          }
 
                           <label className="
                             grid
@@ -546,33 +558,40 @@ DashboardPage({
 
                         </form>
 
-                        <form
-                          action={`/api/recurring-transactions/${expense.recurringTransactionId}/cancel`}
-                          method="POST"
-                          className="mt-3"
-                        >
-                          <button
-                            type="submit"
-                            className="
-                              px-3
-                              py-2
-                              rounded-xl
-                              bg-red-100
-                              text-red-700
-                              text-sm
-                              font-medium
-                              hover:bg-red-200
-                              transition
-                            "
-                          >
-                            Cancelar ocorrência
-                          </button>
-                        </form>
+                        {
+                          expense.kind
+                          === 'RECURRING'
+                          && (
 
-                        <details className="
-                          mt-3
-                          text-sm
-                        ">
+                            <>
+
+                              <form
+                                action={`/api/recurring-transactions/${expense.recurringTransactionId}/cancel`}
+                                method="POST"
+                                className="mt-3"
+                              >
+                                <button
+                                  type="submit"
+                                  className="
+                                    px-3
+                                    py-2
+                                    rounded-xl
+                                    bg-red-100
+                                    text-red-700
+                                    text-sm
+                                    font-medium
+                                    hover:bg-red-200
+                                    transition
+                                  "
+                                >
+                                  Cancelar ocorrência
+                                </button>
+                              </form>
+
+                              <details className="
+                                mt-3
+                                text-sm
+                              ">
 
                           <summary className="
                             cursor-pointer
@@ -738,6 +757,10 @@ DashboardPage({
 
                         </details>
 
+                            </>
+                          )
+                        }
+
                       </div>
 
                       <div className="
@@ -850,7 +873,7 @@ DashboardPage({
 
       </div>
 
-      {/* RECENT TRANSACTIONS */}
+      {/* PAID EXPENSES */}
 
       <div className="
         bg-white
@@ -870,14 +893,14 @@ DashboardPage({
             font-bold
             text-zinc-900
           ">
-            Últimos lançamentos
+            Despesas pagas
           </h2>
 
           <p className="
             text-zinc-500
             mt-1
           ">
-            Movimentações recentes
+            Confirmadas no mês atual
           </p>
 
         </div>
@@ -922,10 +945,9 @@ DashboardPage({
                       mt-1
                     ">
                       {
-                        transaction.createdAt
-                          .toLocaleDateString(
-                            'pt-BR'
-                          )
+                        formatDate(
+                          transaction.displayDate
+                        )
                       }
                     </p>
 

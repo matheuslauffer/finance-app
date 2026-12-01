@@ -13,6 +13,10 @@ import {
 } from '@/db/schema/transactions';
 
 import {
+  installments,
+} from '@/db/schema/installments';
+
+import {
   paymentMethods,
 } from '@/db/schema/payment-methods';
 
@@ -29,8 +33,8 @@ import {
 } from 'drizzle-orm';
 
 import {
-  getFinancialCompetencyDate,
-} from '@/lib/payment-method-competency';
+  parseDateOnlyAsUTCNoon,
+} from '@/lib/date';
 
 import {
   ensureFinancialProjectionCoverage,
@@ -113,7 +117,7 @@ getProjectionMonth({
   RECURRING SNAPSHOTS
   */
 
-  const recurringPageSize = 4;
+  const recurringPageSize = 50;
 
   const recurringResult =
     await db
@@ -183,12 +187,7 @@ getProjectionMonth({
       )
 
       .limit(
-        recurringPageSize + 1
-      )
-
-      .offset(
-        (recurringPage - 1)
-        * recurringPageSize
+        200
       );
 
   const recurringSnapshots =
@@ -197,23 +196,9 @@ getProjectionMonth({
       .map((item) => {
 
         const competencyDate =
-          getFinancialCompetencyDate({
-
-            occurredAt:
-              new Date(
-                item.recurring.dueDate
-              ),
-
-            closingDay:
-              item.paymentMethod
-                ?.closingDay
-              ?? null,
-
-            dueDay:
-              item.paymentMethod
-                ?.dueDay
-              ?? null,
-          });
+          parseDateOnlyAsUTCNoon(
+            item.recurring.dueDate
+          );
 
         return {
 
@@ -238,10 +223,6 @@ getProjectionMonth({
         b.competencyDate.getTime()
       ));
 
-  const hasMoreRecurring =
-    recurringSnapshots.length
-    > recurringPageSize;
-
   /*
   INCLUDE PROJECTED TRANSACTIONS (e.g. installments)
   */
@@ -259,6 +240,16 @@ getProjectionMonth({
       })
 
       .from(transactions)
+
+      .innerJoin(
+
+        installments,
+
+        eq(
+          installments.transactionId,
+          transactions.id
+        )
+      )
 
       .leftJoin(
 
@@ -286,11 +277,25 @@ getProjectionMonth({
           eq(
             transactions.status,
             'PROJECTED'
-          )
+          ),
+
+          sql`
+            (
+              ${paymentMethods.methodType}
+              is null
+              or
+              ${paymentMethods.methodType}
+              <> 'CREDIT_CARD'
+            )
+          `
         )
       )
 
       .orderBy(
+        asc(
+          transactions.dueDate
+        ),
+
         asc(
           transactions.effectiveDate
         )
@@ -301,24 +306,14 @@ getProjectionMonth({
 
       .map((item) => {
 
+        const dueDate =
+          item.transaction.dueDate
+          ?? item.transaction.effectiveDate;
+
         const competencyDate =
-          getFinancialCompetencyDate({
-
-            occurredAt:
-              new Date(
-                item.transaction.effectiveDate
-              ),
-
-            closingDay:
-              item.paymentMethod
-                ?.closingDay
-              ?? null,
-
-            dueDay:
-              item.paymentMethod
-                ?.dueDay
-              ?? null,
-          });
+          new Date(
+            dueDate
+          );
 
         return {
 
@@ -337,9 +332,7 @@ getProjectionMonth({
           projectedAmount:
             item.transaction.amount,
 
-          dueDate:
-            item.transaction.dueDate
-            ?? item.transaction.effectiveDate,
+          dueDate,
         };
       });
 
@@ -355,8 +348,13 @@ getProjectionMonth({
       b.competencyDate.getTime()
     ));
 
+  const recurringOffset =
+    (recurringPage - 1)
+    * recurringPageSize;
+
   const hasMoreCombined =
-    combinedCommitments.length > recurringPageSize;
+    combinedCommitments.length
+    > recurringOffset + recurringPageSize;
 
   /*
   PAGINATION (applied on combined commitments)
@@ -364,8 +362,8 @@ getProjectionMonth({
 
   const paginatedRecurring =
     combinedCommitments.slice(
-      0,
-      recurringPageSize
+      recurringOffset,
+      recurringOffset + recurringPageSize
     );
 
   /*
@@ -390,6 +388,16 @@ getProjectionMonth({
 
       .leftJoin(
 
+        installments,
+
+        eq(
+          installments.transactionId,
+          transactions.id
+        )
+      )
+
+      .leftJoin(
+
         paymentMethods,
 
         eq(
@@ -406,10 +414,23 @@ getProjectionMonth({
             financialMonth.id
           ),
 
-          eq(
-            transactions.status,
-            'CONFIRMED'
-          ),
+          sql`
+            (
+              ${transactions.status}
+              = 'CONFIRMED'
+              or
+              (
+                ${transactions.status}
+                = 'PROJECTED'
+                and
+                ${paymentMethods.methodType}
+                = 'CREDIT_CARD'
+                and
+                ${installments.id}
+                is not null
+              )
+            )
+          `,
 
           eq(
             transactions.transactionType,
@@ -419,10 +440,21 @@ getProjectionMonth({
       )
 
       .orderBy(
-
-        desc(
-          transactions.effectiveDate
-        ),
+        desc(sql`
+          case
+            when ${transactions.recurringTransactionId} is not null
+            then coalesce(
+              ${transactions.paidAt},
+              ${transactions.effectiveDate}
+            )
+            when ${paymentMethods.methodType} = 'CREDIT_CARD'
+            then ${transactions.occurredOn}
+            else coalesce(
+              ${transactions.paidAt},
+              ${transactions.effectiveDate}
+            )
+          end
+        `),
 
         desc(
           transactions.createdAt
@@ -443,30 +475,20 @@ getProjectionMonth({
 
       .map((item) => {
 
-        const competencyDate =
-          getFinancialCompetencyDate({
-
-            occurredAt:
-              new Date(
-                item.transaction.effectiveDate
-              ),
-
-            closingDay:
-              item.paymentMethod
-                ?.closingDay
-              ?? null,
-
-            dueDay:
-              item.paymentMethod
-                ?.dueDay
-              ?? null,
-          });
+        const displayDate =
+          item.transaction.recurringTransactionId
+            ? item.transaction.paidAt
+              ?? item.transaction.effectiveDate
+            : item.paymentMethod?.methodType === 'CREDIT_CARD'
+              ? item.transaction.occurredOn
+              : item.transaction.paidAt
+                ?? item.transaction.effectiveDate;
 
         return {
 
           ...item.transaction,
 
-          competencyDate,
+          displayDate,
         };
       });
 
@@ -557,6 +579,16 @@ getProjectionMonth({
       })
 
       .from(transactions)
+
+      .innerJoin(
+
+        installments,
+
+        eq(
+          installments.transactionId,
+          transactions.id
+        )
+      )
 
       .leftJoin(
 
@@ -701,7 +733,8 @@ getProjectionMonth({
     realizedTransactions:
       paginatedTransactions,
 
-    hasMoreRecurring,
+    hasMoreRecurring:
+      hasMoreCombined,
 
     hasMoreTransactions,
 

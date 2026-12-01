@@ -1,11 +1,10 @@
-import { db } from '../db/index.ts';
-import { paymentMethods } from '../db/schema/payment-methods.ts';
-import { categories } from '../db/schema/categories.ts';
-import { transactions } from '../db/schema/transactions.ts';
-import { financialMonths } from '../db/schema/financial-months.ts';
+import { db } from '../db';
+import { paymentMethods } from '../db/schema/payment-methods';
+import { categories } from '../db/schema/categories';
 import { eq } from 'drizzle-orm';
-import { createFinancialOperation } from '../services/financial-operation-service.ts';
-import { getProjectionMonth } from '../services/projection-service.ts';
+import { createFinancialOperation } from '../services/financial-operation-service';
+import { getProjectionMonth } from '../services/projection-service';
+import type { CreateFinancialOperationInput } from '../types/create-financial-operation';
 
 async function run() {
   const userId = process.env.TEST_USER_ID || process.argv[2];
@@ -29,7 +28,7 @@ async function run() {
 
   console.log('Creating installment operation for user', userId);
 
-  const result = await createFinancialOperation({
+  const operationInput: CreateFinancialOperationInput = {
     userId,
     paymentMethodId: pm.id,
     categoryId: cat.id,
@@ -38,11 +37,15 @@ async function run() {
     operationType: 'INSTALLMENT_PURCHASE',
     transactionType: 'EXPENSE',
     status: 'CONFIRMED',
-    occurredAt: new Date(effectiveDate),
+    occurredOn: effectiveDate,
     effectiveDate,
     dueDate: effectiveDate,
     installmentCount: 3,
-  } as any);
+  };
+
+  const result = await createFinancialOperation(
+    operationInput
+  );
 
   console.log('Created operation:', result.operation.id);
 

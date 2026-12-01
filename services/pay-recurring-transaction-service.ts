@@ -11,10 +11,6 @@ import {
 } from '@/db/schema/recurrences';
 
 import {
-  paymentMethods,
-} from '@/db/schema/payment-methods';
-
-import {
   transactions,
 } from '@/db/schema/transactions';
 
@@ -30,10 +26,6 @@ import {
 import {
   recalculateFinancialMonth,
 } from './recalculate-financial-month';
-
-import {
-  getFinancialCompetencyDate,
-} from '@/lib/payment-method-competency';
 
 type Input = {
 
@@ -144,55 +136,13 @@ payRecurringTransaction({
   PAYMENT METHOD
   */
 
-  const [paymentMethod] =
-    await db
-
-      .select()
-
-      .from(
-        paymentMethods
-      )
-
-      .where(
-        eq(
-          paymentMethods.id,
-          snapshot.paymentMethodId
-        )
-      );
-
   /*
   PAYMENT DATE
   */
 
-  const paymentDate =
-    paidAt
-
-      ? new Date(
-          `${paidAt}T00:00:00`
-        )
-
-      : getFinancialCompetencyDate({
-
-          occurredAt:
-            new Date(
-              snapshot.dueDate
-            ),
-
-          closingDay:
-            paymentMethod
-              ?.closingDay
-            ?? null,
-
-          dueDay:
-            paymentMethod
-              ?.dueDay
-            ?? null,
-        });
-
   const paymentDateText =
-    paymentDate
-      .toISOString()
-      .split('T')[0];
+    paidAt
+    ?? new Date().toISOString().slice(0, 10);
 
   /*
   CREATE REAL TRANSACTION
@@ -224,8 +174,11 @@ payRecurringTransaction({
     status:
       'CONFIRMED',
 
-    occurredAt:
-      paymentDate,
+    occurredOn:
+      snapshot.dueDate,
+
+    paidAt:
+      paymentDateText,
 
     effectiveDate:
       paymentDateText,
@@ -235,6 +188,9 @@ payRecurringTransaction({
 
     dueDate:
       snapshot.dueDate,
+
+    referenceMonth:
+      paymentDateText.slice(0, 7),
   });
 
   if (!result.transaction) {

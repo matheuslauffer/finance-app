@@ -16,6 +16,10 @@ import type {
   PaymentMethodType,
 } from '../../../db/schema/enums';
 
+import {
+  paymentMethodTypeEnum,
+} from '@/db/schema/enums';
+
 export async function
 POST(
   request: Request
@@ -45,6 +49,43 @@ POST(
   const formData =
     await request.formData();
 
+  const methodType =
+    String(formData.get('methodType') ?? '');
+
+  const parseOptionalDay = (key: string) => {
+    const rawValue = formData.get(key)?.toString();
+    if (!rawValue) return null;
+
+    const value = Number(rawValue);
+    return Number.isInteger(value) && value >= 1 && value <= 31
+      ? value
+      : Number.NaN;
+  };
+
+  const closingDay = parseOptionalDay('closingDay');
+  const dueDay = parseOptionalDay('dueDay');
+
+  if (
+    !paymentMethodTypeEnum.enumValues.includes(
+      methodType as PaymentMethodType
+    )
+    || Number.isNaN(closingDay)
+    || Number.isNaN(dueDay)
+    || (
+      methodType === 'CREDIT_CARD'
+      && (closingDay == null || dueDay == null)
+    )
+    || (
+      methodType === 'CREDIT_LINE'
+      && dueDay == null
+    )
+  ) {
+    return NextResponse.redirect(
+      new URL('/payment-methods/new?error=calendar', request.url),
+      303
+    );
+  }
+
   await db
 
   .insert(
@@ -61,42 +102,21 @@ POST(
       ) as string,
 
     methodType:
-      formData.get(
-        'type'
-      ) as PaymentMethodType,
+      methodType as PaymentMethodType,
 
     supportsInstallments:
       formData.get(
         'supportsInstallments'
       ) === 'on',
 
-    closingDay:
+    closingDay,
 
-  formData.get(
-    'closingDay'
-  )
+    dueDay,
 
-    ? Number(
-        formData.get(
-          'closingDay'
-        )
-      )
-
-    : null,
-
-dueDay:
-
-  formData.get(
-    'dueDay'
-  )
-
-    ? Number(
-        formData.get(
-          'dueDay'
-        )
-      )
-
-    : null,
+    requiresManualPayment:
+      formData.get(
+        'requiresManualPayment'
+      ) === 'on',
   });
 
   return NextResponse.redirect(

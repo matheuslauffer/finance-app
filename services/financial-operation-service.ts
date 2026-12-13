@@ -380,9 +380,26 @@ createFinancialOperation(
       const dueDay =
         Number(dueDate.slice(8, 10));
 
+      const [referenceYear, referenceMonthNumber] =
+        financialMonth.referenceMonth
+          .split('-')
+          .map(Number);
+
+      const [dueYear, dueMonthNumber] =
+        dueDate
+          .slice(0, 7)
+          .split('-')
+          .map(Number);
+
+      const installmentDueMonthOffset =
+        (dueYear - referenceYear) * 12
+        + dueMonthNumber
+        - referenceMonthNumber;
+
       function
       getReferenceMonthDate(
-        referenceMonth: string
+        referenceMonth: string,
+        monthOffset = 0
       ) {
 
         const [year, month] =
@@ -390,11 +407,25 @@ createFinancialOperation(
             .split('-')
             .map(Number);
 
+        const date = new Date(
+          Date.UTC(
+            year,
+            month - 1 + monthOffset,
+            1
+          )
+        );
+
+        const targetYear =
+          date.getUTCFullYear();
+
+        const targetMonth =
+          date.getUTCMonth() + 1;
+
         const lastDay =
           new Date(
             Date.UTC(
-              year,
-              month,
+              targetYear,
+              targetMonth,
               0
             )
           ).getUTCDate();
@@ -406,8 +437,8 @@ createFinancialOperation(
           );
 
         return [
-          String(year).padStart(4, '0'),
-          String(month).padStart(2, '0'),
+          String(targetYear).padStart(4, '0'),
+          String(targetMonth).padStart(2, '0'),
           String(day).padStart(2, '0'),
         ].join('-');
       }
@@ -440,12 +471,14 @@ createFinancialOperation(
 
             startMonth:
               getReferenceMonthDate(
-                financialMonth.referenceMonth
+                financialMonth.referenceMonth,
+                installmentDueMonthOffset
               ),
 
             endMonth:
               getReferenceMonthDate(
-                lastReferenceMonth
+                lastReferenceMonth,
+                installmentDueMonthOffset
               ),
           })
 
@@ -471,7 +504,8 @@ createFinancialOperation(
 
         const installmentDate =
           getReferenceMonthDate(
-            installmentReferenceMonth
+            installmentReferenceMonth,
+            installmentDueMonthOffset
           );
 
         lastInstallmentDate =

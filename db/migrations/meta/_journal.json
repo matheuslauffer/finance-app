@@ -92,6 +92,13 @@
       "when": 1793974258186,
       "tag": "0012_outstanding_shooting_star",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797190146860,
+      "tag": "0013_past_talisman",
+      "breakpoints": true
     }
   ]
 }

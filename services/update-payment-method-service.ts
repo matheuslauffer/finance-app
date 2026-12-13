@@ -39,6 +39,9 @@ type Input = {
   closingDay:
     number | null;
 
+  closingMonthOffset:
+    number;
+
   dueDay:
     number | null;
 
@@ -65,6 +68,8 @@ updatePaymentMethod({
 
   closingDay,
 
+  closingMonthOffset,
+
   dueDay,
 
   supportsInstallments,
@@ -89,6 +94,8 @@ updatePaymentMethod({
       methodType,
 
       closingDay,
+
+      closingMonthOffset,
 
       dueDay,
 

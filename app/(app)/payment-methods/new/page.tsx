@@ -296,6 +296,31 @@ NewPaymentMethodPage({ searchParams }: Props) {
 
         </div>
 
+        <label className="
+          grid
+          gap-2
+          text-sm
+          font-medium
+          text-zinc-700
+        ">
+          Mês do fechamento
+          <select
+            name="closingMonthOffset"
+            defaultValue="0"
+            className="
+              border border-zinc-300 rounded-2xl
+              px-4 py-3 bg-white text-zinc-900
+            "
+          >
+            <option value="0">
+              No mesmo mês da compra
+            </option>
+            <option value="1">
+              No mês seguinte à compra
+            </option>
+          </select>
+        </label>
+
         <p className="-mt-4 text-sm text-zinc-500">
           Cartões exigem dia de fechamento e vencimento. Linhas de crédito exigem dia de vencimento.
         </p>

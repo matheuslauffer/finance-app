@@ -143,6 +143,9 @@ type DashboardData = {
     paymentMethodName:
       string | null;
 
+    paymentMethodType:
+      string | null;
+
     paymentMethodId:
       string;
 
@@ -490,6 +493,9 @@ getCurrentDashboard(
         paymentMethodName:
           paymentMethods.name,
 
+        paymentMethodType:
+          paymentMethods.methodType,
+
         paymentMethodId:
           recurringTransactions.paymentMethodId,
 
@@ -582,6 +588,9 @@ getCurrentDashboard(
 
         paymentMethodName:
           paymentMethods.name,
+
+        paymentMethodType:
+          paymentMethods.methodType,
 
         paymentMethodId:
           transactions.paymentMethodId,

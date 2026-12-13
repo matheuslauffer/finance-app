@@ -103,6 +103,9 @@ run() {
           paymentMethod.closingDay
           ?? undefined,
 
+        invoiceClosingMonthOffset:
+          paymentMethod.closingMonthOffset,
+
         invoiceDueDay:
           paymentMethod.dueDay
           ?? undefined,

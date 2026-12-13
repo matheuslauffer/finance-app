@@ -14,6 +14,7 @@ type PaymentMethodSchedule = {
   methodType: PaymentMethodType;
 
   closingDay: number | null;
+  closingMonthOffset?: number;
   dueDay: number | null;
 };
 
@@ -73,6 +74,8 @@ export function resolvePaymentSchedule({
     occurredAt,
     paymentMethodType: paymentMethod.methodType,
     invoiceClosingDay: paymentMethod.closingDay ?? undefined,
+    invoiceClosingMonthOffset:
+      paymentMethod.closingMonthOffset,
     invoiceDueDay: paymentMethod.dueDay ?? undefined,
   });
 

@@ -13,6 +13,8 @@ type Input = {
 
   invoiceClosingDay?: number;
 
+  invoiceClosingMonthOffset?: number;
+
   invoiceDueDay?: number;
 };
 
@@ -21,6 +23,7 @@ resolveFinancialReferenceMonth({
   occurredAt,
   paymentMethodType,
   invoiceClosingDay,
+  invoiceClosingMonthOffset = 0,
   invoiceDueDay,
 }: Input) {
 
@@ -88,10 +91,14 @@ resolveFinancialReferenceMonth({
   AFFECTS NEXT MONTH
   */
 
-  const invoiceMonthOffset =
-    goesToNextInvoice
-      ? 2
-      : 1;
+  const invoiceMonthOffset = Math.max(
+    0,
+    (
+      goesToNextInvoice
+        ? 2
+        : 1
+    ) - invoiceClosingMonthOffset
+  );
 
   const competencyDate =
     new Date(

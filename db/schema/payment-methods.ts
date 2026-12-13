@@ -31,6 +31,10 @@ export const paymentMethods = pgTable(
 
     closingDay: integer('closing_day'),
 
+    closingMonthOffset: integer('closing_month_offset')
+      .notNull()
+      .default(0),
+
     dueDay: integer('due_day'),
 
     createdAt: timestamp('created_at')

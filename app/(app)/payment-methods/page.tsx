@@ -171,6 +171,11 @@ PaymentMethodsPage() {
                         Fecha dia {
                           method.closingDay
                         }
+                        {
+                          method.closingMonthOffset === 1
+                            ? ' no mês seguinte'
+                            : ''
+                        }
                         {' • '}
                         Vence dia {
                           method.dueDay

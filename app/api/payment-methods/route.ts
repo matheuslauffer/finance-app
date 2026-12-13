@@ -64,6 +64,9 @@ POST(
 
   const closingDay = parseOptionalDay('closingDay');
   const dueDay = parseOptionalDay('dueDay');
+  const closingMonthOffset = Number(
+    formData.get('closingMonthOffset') ?? 0
+  );
 
   if (
     !paymentMethodTypeEnum.enumValues.includes(
@@ -71,6 +74,10 @@ POST(
     )
     || Number.isNaN(closingDay)
     || Number.isNaN(dueDay)
+    || (
+      methodType === 'CREDIT_CARD'
+      && ![0, 1].includes(closingMonthOffset)
+    )
     || (
       methodType === 'CREDIT_CARD'
       && (closingDay == null || dueDay == null)
@@ -110,6 +117,11 @@ POST(
       ) === 'on',
 
     closingDay,
+
+    closingMonthOffset:
+      methodType === 'CREDIT_CARD'
+        ? closingMonthOffset
+        : 0,
 
     dueDay,
 

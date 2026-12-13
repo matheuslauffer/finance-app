@@ -88,6 +88,8 @@ type Props = {
 
     closingDay: number | null;
 
+    closingMonthOffset: number;
+
     dueDay: number | null;
   }[];
 };

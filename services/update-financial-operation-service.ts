@@ -168,7 +168,7 @@ updateFinancialOperation({
     );
   const referenceMonth = current.paidAt
     ? current.paidAt.slice(0, 7)
-    : resolvedDueDate.slice(0, 7);
+    : schedule.referenceMonth;
 
   const financialMonth =
     await getOrCreateFinancialMonth(

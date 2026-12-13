@@ -383,6 +383,47 @@ EditPaymentMethodPage({
 
           </div>
 
+          <div className="
+            flex
+            flex-col
+            gap-2
+          ">
+
+            <label className="
+              text-sm
+              font-medium
+              text-zinc-700
+            ">
+              Mês do fechamento
+            </label>
+
+            <select
+              name="closingMonthOffset"
+
+              defaultValue={String(
+                paymentMethod.closingMonthOffset
+              )}
+
+              className="
+                border
+                border-zinc-300
+                rounded-2xl
+                px-4
+                py-3
+                bg-white
+                text-zinc-900
+              "
+            >
+              <option value="0">
+                No mesmo mês da compra
+              </option>
+              <option value="1">
+                No mês seguinte à compra
+              </option>
+            </select>
+
+          </div>
+
         </div>
 
         {/* FLAGS */}

@@ -761,6 +761,47 @@ DashboardPage({
                           )
                         }
 
+                        {
+                          expense.kind === 'INSTALLMENT'
+                          && expense.paymentMethodType === 'CREDIT_LINE'
+                          && expense.transactionId
+                          && (
+                            <details className="mt-3 text-sm">
+                              <summary className="cursor-pointer font-medium text-zinc-600 hover:text-zinc-900">
+                                Editar valor da parcela
+                              </summary>
+
+                              <form
+                                action={`/api/transactions/${expense.transactionId}/installment-edit`}
+                                method="POST"
+                                className="mt-3 flex flex-wrap items-end gap-3"
+                              >
+                                <label className="grid gap-1">
+                                  <span className="text-xs font-medium text-zinc-500">
+                                    Valor após desconto
+                                  </span>
+                                  <input
+                                    type="number"
+                                    name="amount"
+                                    min="0.01"
+                                    step="0.01"
+                                    required
+                                    defaultValue={expense.amount.toFixed(2)}
+                                    className="rounded-xl border border-zinc-300 px-3 py-2 text-sm text-zinc-900"
+                                  />
+                                </label>
+
+                                <button
+                                  type="submit"
+                                  className="rounded-xl border border-zinc-300 px-3 py-2 text-sm font-medium text-zinc-800 transition hover:bg-zinc-50"
+                                >
+                                  Salvar valor
+                                </button>
+                              </form>
+                            </details>
+                          )
+                        }
+
                       </div>
 
                       <div className="

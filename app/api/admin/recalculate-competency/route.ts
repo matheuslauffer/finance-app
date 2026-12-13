@@ -107,6 +107,10 @@ GET() {
         invoiceClosingDay:
           item.paymentMethod.closingDay
           ?? undefined,
+
+        invoiceClosingMonthOffset:
+          item.paymentMethod.closingMonthOffset,
+
         invoiceDueDay:
           item.paymentMethod.dueDay
           ?? undefined,
